@@ -72,6 +72,35 @@ pub fn ra_dec_deg_to_alt_az(
     (alt_deg, az_deg)
 }
 
+/// Converts Horizontal coordinates (Alt in degrees, Az in degrees) to Equatorial (RA, Dec in degrees)
+pub fn alt_az_to_ra_dec_deg(
+    alt_deg: f64,
+    az_deg: f64,
+    lat_deg: f64,
+    lon_deg: f64,
+    dt: &DateTime<Utc>,
+) -> (f64, f64) {
+    let alt_rad = alt_deg.to_radians();
+    let az_rad = az_deg.to_radians();
+    let lat_rad = lat_deg.to_radians();
+
+    let sin_dec = lat_rad.sin() * alt_rad.sin() + lat_rad.cos() * alt_rad.cos() * az_rad.cos();
+    let dec_rad = sin_dec.clamp(-1.0, 1.0).asin();
+    let dec_deg = dec_rad.to_degrees();
+
+    let cos_dec = dec_rad.cos().max(1e-6);
+    let sin_ha = -alt_rad.cos() * az_rad.sin() / cos_dec;
+    let cos_ha = (alt_rad.sin() - lat_rad.sin() * sin_dec) / (lat_rad.cos() * cos_dec);
+    let ha_rad = sin_ha.atan2(cos_ha);
+    let ha_hours = ha_rad.to_degrees() / 15.0;
+
+    let lst = lst_hours(dt, lon_deg);
+    let ra_hours = ((lst - ha_hours) % 24.0 + 24.0) % 24.0;
+    let ra_deg = ra_hours * 15.0;
+
+    (ra_deg, dec_deg)
+}
+
 /// Formats RA (degrees) as HH:MM:SS
 pub fn format_ra_deg(ra_deg: f64) -> String {
     let ra_hours = ((ra_deg % 360.0) + 360.0) % 360.0 / 15.0;
