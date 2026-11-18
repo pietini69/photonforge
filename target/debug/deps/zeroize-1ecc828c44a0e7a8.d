@@ -1,0 +1,10 @@
+/Volumes/Dataa/Ohjelmointi/ProjektitRust/photon_forge_v2/target/debug/deps/zeroize-1ecc828c44a0e7a8.d: /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/lib.rs /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/aarch64.rs /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/barrier.rs /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/bulk.rs /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/stack.rs /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/../README.md
+
+/Volumes/Dataa/Ohjelmointi/ProjektitRust/photon_forge_v2/target/debug/deps/libzeroize-1ecc828c44a0e7a8.rmeta: /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/lib.rs /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/aarch64.rs /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/barrier.rs /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/bulk.rs /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/stack.rs /Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/../README.md
+
+/Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/lib.rs:
+/Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/aarch64.rs:
+/Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/barrier.rs:
+/Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/bulk.rs:
+/Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/stack.rs:
+/Users/nikopietinen/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zeroize-1.9.2/src/../README.md:

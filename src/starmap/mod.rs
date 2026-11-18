@@ -1,0 +1,413 @@
+pub mod catalog;
+pub mod constellations;
+pub mod coordinates;
+pub mod milkyway;
+pub mod projection;
+pub mod reticle;
+pub mod stars;
+pub mod textures;
+
+use catalog::{load_default_catalog, CatalogObject, DsoType};
+use constellations::Constellations;
+use coordinates::{format_dec, format_ra_deg, ra_dec_deg_to_alt_az, DEFAULT_LATITUDE_DEG, DEFAULT_LONGITUDE_DEG};
+use milkyway::MilkyWay;
+use projection::SkyCamera;
+use reticle::ReticleState;
+use stars::StarCatalog;
+use textures::DsoTextureManager;
+
+use chrono::Utc;
+use egui::{
+    Color32, FontId, Key, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2,
+};
+
+pub struct StarMapView {
+    pub camera: SkyCamera,
+    pub stars: StarCatalog,
+    pub constellations: Constellations,
+    pub milkyway: MilkyWay,
+    pub textures: DsoTextureManager,
+    pub reticle: ReticleState,
+    pub catalog: Vec<CatalogObject>,
+
+    // Observer location & time
+    pub latitude: f64,
+    pub longitude: f64,
+
+    // Toggles
+    pub show_stars: bool,
+    pub show_star_names: bool,
+    pub show_constellations: bool,
+    pub show_constellation_names: bool,
+    pub show_milkyway: bool,
+    pub show_dso_textures: bool,
+    pub show_dso_markers: bool,
+
+    // Interaction state
+    pub search_query: String,
+    pub selected_target: Option<CatalogObject>,
+    pub hovered_target: Option<CatalogObject>,
+    pub target_scope_pos: Option<(f64, f64)>, // Live scope RA/Dec
+}
+
+impl Default for StarMapView {
+    fn default() -> Self {
+        Self {
+            camera: SkyCamera::default(),
+            stars: StarCatalog::load_embedded(),
+            constellations: Constellations::load_embedded(),
+            milkyway: MilkyWay::load_embedded(),
+            textures: DsoTextureManager::new(),
+            reticle: ReticleState::default(),
+            catalog: load_default_catalog(),
+
+            latitude: DEFAULT_LATITUDE_DEG,
+            longitude: DEFAULT_LONGITUDE_DEG,
+
+            show_stars: true,
+            show_star_names: true,
+            show_constellations: true,
+            show_constellation_names: true,
+            show_milkyway: true,
+            show_dso_textures: true,
+            show_dso_markers: true,
+
+            search_query: String::new(),
+            selected_target: None,
+            hovered_target: None,
+            target_scope_pos: None,
+        }
+    }
+}
+
+impl StarMapView {
+    /// Centers camera and reticle onto an object
+    pub fn jump_to(&mut self, ra_deg: f64, dec_deg: f64, target_fov: Option<f64>) {
+        self.camera.center_ra_deg = ra_deg;
+        self.camera.center_dec_deg = dec_deg;
+        if let Some(fov) = target_fov {
+            self.camera.fov_deg = fov;
+        }
+        self.reticle.center_ra_deg = ra_deg;
+        self.reticle.center_dec_deg = dec_deg;
+    }
+
+    /// Renders the entire interactive star chart viewport and HUD
+    pub fn ui(&mut self, ui: &mut Ui) {
+        // Ensure texture handles are registered with the GPU context
+        self.textures.ensure_textures_loaded(ui.ctx());
+
+        // Top Toolbar
+        self.ui_toolbar(ui);
+
+        // Canvas Area
+        let available_size = ui.available_size();
+        let (response, painter) = ui.allocate_painter(available_size, Sense::click_and_drag());
+        let rect = response.rect;
+
+        // 1. Mouse Drag / Pan
+        if response.dragged() {
+            let drag_delta = response.drag_delta();
+            self.camera.pan(-drag_delta.x, drag_delta.y, rect);
+        }
+
+        // 2. Mouse Scroll / Zoom
+        let scroll_delta = ui.input(|i| i.raw_scroll_delta.y);
+        if response.hovered() && scroll_delta.abs() > 0.0 {
+            let factor = if scroll_delta > 0.0 { 0.90 } else { 1.11 };
+            self.camera.zoom(factor);
+        }
+
+        // 3. Deep Space Canvas Background (cosmic twilight)
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(6, 9, 17));
+
+        // 4. Milky Way glow contours
+        self.milkyway.render(&painter, &self.camera, rect, self.show_milkyway);
+
+        // 5. Realistic Astrophotography DSO Textures (fading in at high zoom)
+        self.textures.render(&painter, &self.camera, rect, self.show_dso_textures);
+
+        // 6. Constellation lines and labels
+        self.constellations.render(
+            &painter,
+            &self.camera,
+            rect,
+            self.show_constellations,
+            self.show_constellation_names,
+        );
+
+        // 7. Stars with realistic B-V temperatures and PSF halo
+        if self.show_stars {
+            self.stars.render(&painter, &self.camera, rect, self.show_star_names);
+        }
+
+        // 8. DSO Catalog Markers and Icons
+        self.hovered_target = None;
+        let mouse_pos = ui.input(|i| i.pointer.hover_pos());
+
+        if self.show_dso_markers {
+            for obj in &self.catalog {
+                if let Some(pos) = self.camera.project(obj.ra_deg, obj.dec_deg, rect) {
+                    if !rect.contains(pos) {
+                        continue;
+                    }
+
+                    // Check hover
+                    let is_hovered = mouse_pos.map(|mp| mp.distance(pos) < 14.0).unwrap_or(false);
+                    if is_hovered {
+                        self.hovered_target = Some(obj.clone());
+                        if response.clicked() {
+                            self.selected_target = Some(obj.clone());
+                            self.reticle.center_ra_deg = obj.ra_deg;
+                            self.reticle.center_dec_deg = obj.dec_deg;
+                        }
+                    }
+
+                    let (r, g, b) = obj.obj_type.color_rgb();
+                    let marker_color = Color32::from_rgb(r, g, b);
+
+                    // Draw DSO symbol
+                    match obj.obj_type {
+                        DsoType::Galaxy => {
+                            painter.circle_stroke(pos, 5.0, Stroke::new(1.2_f32, marker_color));
+                            painter.line_segment([Pos2::new(pos.x - 7.0, pos.y), Pos2::new(pos.x + 7.0, pos.y)], Stroke::new(1.0_f32, marker_color));
+                        }
+                        DsoType::EmissionNebula | DsoType::SupernovaRemnant => {
+                            painter.rect_stroke(Rect::from_center_size(pos, Vec2::splat(9.0)), 1.5, Stroke::new(1.2_f32, marker_color), egui::StrokeKind::Inside);
+                        }
+                        DsoType::ReflectionNebula => {
+                            let d = 5.0;
+                            painter.circle_filled(pos, 2.5, marker_color);
+                            painter.circle_stroke(pos, d, Stroke::new(1.0_f32, marker_color));
+                        }
+                        DsoType::PlanetaryNebula => {
+                            painter.circle_stroke(pos, 5.0, Stroke::new(1.4_f32, marker_color));
+                            painter.line_segment([Pos2::new(pos.x, pos.y - 7.0), Pos2::new(pos.x, pos.y + 7.0)], Stroke::new(1.0_f32, marker_color));
+                        }
+                        DsoType::OpenCluster | DsoType::GlobularCluster => {
+                            painter.circle_stroke(pos, 5.5, Stroke::new(1.0_f32, marker_color));
+                            painter.circle_stroke(pos, 2.5, Stroke::new(0.8_f32, marker_color));
+                        }
+                        _ => {
+                            painter.circle_filled(pos, 3.0, marker_color);
+                        }
+                    }
+
+                    // Label
+                    if self.camera.fov_deg < 40.0 || obj.magnitude < 5.0 || is_hovered {
+                        painter.text(
+                            Pos2::new(pos.x + 8.0, pos.y - 2.0),
+                            egui::Align2::LEFT_CENTER,
+                            &obj.id,
+                            FontId::proportional(11.0),
+                            Color32::from_rgb(220, 235, 255),
+                        );
+                    }
+                }
+            }
+        }
+
+        // 9. Seestar Sensor Framing Reticle & Telescope Live Marker
+        self.reticle.render(&painter, &self.camera, rect, self.target_scope_pos);
+
+        // 10. Click on empty space moves reticle target
+        if response.clicked() && self.hovered_target.is_none() {
+            if let Some(mp) = mouse_pos {
+                if rect.contains(mp) {
+                    let (click_ra, click_dec) = self.camera.unproject(mp, rect);
+                    self.reticle.center_ra_deg = click_ra;
+                    self.reticle.center_dec_deg = click_dec;
+                    self.selected_target = None;
+                }
+            }
+        }
+
+        // 11. Floating HUD Overlay (Coordinates, Selected Target Card, Scope Info)
+        self.ui_hud_overlay(ui, rect);
+    }
+
+    /// Renders the top toolbar with quick jumps, search, and display settings
+    fn ui_toolbar(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading(RichText::new("🌌 StarMap v2").color(Color32::from_rgb(80, 210, 255)).strong());
+            ui.separator();
+
+            // Quick jumps to popular photo targets
+            ui.label(RichText::new("Pikakohteet:").small().color(Color32::from_rgb(160, 180, 210)));
+
+            if ui.small_button("M31 Andromeda").on_hover_text("Andromedan suuri spiraaligalaksi").clicked() {
+                self.jump_to(10.68, 41.27, Some(3.5));
+            }
+            if ui.small_button("M42 Orion").on_hover_text("Orionin suuri kaasusumu").clicked() {
+                self.jump_to(83.82, -5.39, Some(2.8));
+            }
+            if ui.small_button("M45 Plejadit").on_hover_text("Plejadit / Seulaset avoin tähtijoukko").clicked() {
+                self.jump_to(56.87, 24.11, Some(3.2));
+            }
+            if ui.small_button("M51 Whirlpool").on_hover_text("Pyörregalaksi").clicked() {
+                self.jump_to(202.47, 47.20, Some(1.8));
+            }
+            if ui.small_button("M8 Laguuni").on_hover_text("Laguunisumu").clicked() {
+                self.jump_to(270.94, -24.38, Some(2.5));
+            }
+            if ui.small_button("M13 Herkules").on_hover_text("Herkuleksen suuri pallomainen tähtijoukko").clicked() {
+                self.jump_to(250.42, 36.46, Some(1.5));
+            }
+            if ui.small_button("NGC 7000").on_hover_text("Pohjois-Amerikka -sumu").clicked() {
+                self.jump_to(314.75, 44.53, Some(3.8));
+            }
+
+            ui.separator();
+
+            // Search bar
+            ui.label(RichText::new("🔍").color(Color32::from_rgb(180, 200, 220)));
+            let search_edit = ui.add(egui::TextEdit::singleline(&mut self.search_query).hint_text("Etsi M31, Orion, NGC...").desired_width(120.0));
+            if search_edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                let q = self.search_query.trim().to_lowercase();
+                if let Some(target) = self.catalog.iter().find(|o| o.id.to_lowercase() == q || o.name.to_lowercase().contains(&q)).cloned() {
+                    self.jump_to(target.ra_deg, target.dec_deg, Some(2.5));
+                    self.selected_target = Some(target);
+                }
+            }
+
+            ui.separator();
+
+            // FOV Zoom buttons
+            if ui.small_button("➕ Zoom").on_hover_text("Zoomaa lähemmäs").clicked() {
+                self.camera.zoom(0.75);
+            }
+            if ui.small_button("➖ Zoom").on_hover_text("Zoomaa kauemmas").clicked() {
+                self.camera.zoom(1.33);
+            }
+            if ui.small_button("🌐 Koko taivas").on_hover_text("Palauta laaja taivasnäkymä").clicked() {
+                self.camera.fov_deg = 60.0;
+            }
+
+            ui.separator();
+
+            // Visual Layer toggles menu
+            ui.menu_button("👁️ Tasot", |ui| {
+                ui.checkbox(&mut self.show_dso_textures, "📸 Realistiset sumu- & galaksikuvat");
+                ui.checkbox(&mut self.show_stars, "⭐ Tähdet (Väri-indeksi B-V)");
+                ui.checkbox(&mut self.show_star_names, "🏷️ Tähtien nimet");
+                ui.checkbox(&mut self.show_constellations, "📐 Tähdistöviivat");
+                ui.checkbox(&mut self.show_constellation_names, "🌌 Tähdistöjen nimet");
+                ui.checkbox(&mut self.show_milkyway, "🌌 Linnunradan hehku");
+                ui.checkbox(&mut self.show_dso_markers, "🌀 Kohdemerkit (DSO)");
+                ui.separator();
+                ui.checkbox(&mut self.reticle.enabled, "🎯 Seestar Rajausruutu");
+                ui.checkbox(&mut self.reticle.show_rule_of_thirds, "📐 Kolmanneksen sääntö -apuviivat");
+                ui.checkbox(&mut self.reticle.show_mosaic, "🧩 Mosaiikkiruudukko");
+            });
+
+            // Reticle Settings menu
+            ui.menu_button("🔭 Seestar Rajain", |ui| {
+                ui.label(RichText::new("Teleskooppi:").strong());
+                ui.selectable_value(&mut self.reticle.model, reticle::TelescopeModel::SeestarS50, "ZWO Seestar S50 (1.29° × 0.73°)");
+                ui.selectable_value(&mut self.reticle.model, reticle::TelescopeModel::SeestarS30, "ZWO Seestar S30 (1.80° × 1.00°)");
+                ui.selectable_value(&mut self.reticle.model, reticle::TelescopeModel::DwarfII, "Dwarf II / III (3.00° × 2.00°)");
+
+                ui.separator();
+                ui.add(egui::Slider::new(&mut self.reticle.rotation_deg, 0.0..=360.0).text("Kiertokulma (PA) °"));
+
+                ui.separator();
+                ui.checkbox(&mut self.reticle.show_mosaic, "Mosaiikkisuunnittelu");
+                if self.reticle.show_mosaic {
+                    ui.add(egui::Slider::new(&mut self.reticle.mosaic_cols, 1..=4).text("Sarakkeet"));
+                    ui.add(egui::Slider::new(&mut self.reticle.mosaic_rows, 1..=4).text("Rivit"));
+                    ui.add(egui::Slider::new(&mut self.reticle.mosaic_overlap_pct, 10.0..=40.0).text("Päällekkäisyys %"));
+                }
+            });
+        });
+    }
+
+    /// Renders the floating HUD cards on top of the celestial canvas
+    fn ui_hud_overlay(&mut self, ui: &mut Ui, rect: Rect) {
+        let now_utc = Utc::now();
+        let (alt, az) = ra_dec_deg_to_alt_az(
+            self.camera.center_ra_deg,
+            self.camera.center_dec_deg,
+            self.latitude,
+            self.longitude,
+            &now_utc,
+        );
+
+        // 1. Bottom-Left: Camera Info Card
+        let info_rect = Rect::from_min_size(
+            Pos2::new(rect.left() + 15.0, rect.bottom() - 80.0),
+            Vec2::new(260.0, 65.0),
+        );
+        let painter = ui.painter();
+        painter.rect_filled(info_rect, 6.0, Color32::from_rgba_unmultiplied(10, 16, 28, 210));
+        painter.rect_stroke(info_rect, 6.0, Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(60, 100, 160, 120)), egui::StrokeKind::Inside);
+
+        painter.text(
+            Pos2::new(info_rect.left() + 10.0, info_rect.top() + 8.0),
+            egui::Align2::LEFT_TOP,
+            format!("RA: {}   Dec: {}", format_ra_deg(self.camera.center_ra_deg), format_dec(self.camera.center_dec_deg)),
+            FontId::monospace(11.0),
+            Color32::from_rgb(200, 225, 255),
+        );
+        painter.text(
+            Pos2::new(info_rect.left() + 10.0, info_rect.top() + 26.0),
+            egui::Align2::LEFT_TOP,
+            format!("Korkeus: {:+.1}°   Atsimuutti: {:.1}°", alt, az),
+            FontId::proportional(11.0),
+            if alt > 15.0 { Color32::from_rgb(120, 240, 180) } else { Color32::from_rgb(240, 160, 100) },
+        );
+        painter.text(
+            Pos2::new(info_rect.left() + 10.0, info_rect.top() + 44.0),
+            egui::Align2::LEFT_TOP,
+            format!("Näkökenttä (FOV): {:.2}°", self.camera.fov_deg),
+            FontId::proportional(11.0),
+            Color32::from_rgb(160, 190, 230),
+        );
+
+        // 2. Bottom-Right: Target Info Card (if selected)
+        let target_to_show = self.hovered_target.as_ref().or(self.selected_target.as_ref());
+        if let Some(target) = target_to_show {
+            let card_rect = Rect::from_min_size(
+                Pos2::new(rect.right() - 310.0, rect.bottom() - 110.0),
+                Vec2::new(295.0, 95.0),
+            );
+            painter.rect_filled(card_rect, 6.0, Color32::from_rgba_unmultiplied(12, 18, 32, 225));
+            painter.rect_stroke(card_rect, 6.0, Stroke::new(1.2_f32, Color32::from_rgb(0, 210, 255)), egui::StrokeKind::Inside);
+
+            painter.text(
+                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 8.0),
+                egui::Align2::LEFT_TOP,
+                format!("{} {}", target.obj_type.icon(), target.id),
+                FontId::proportional(15.0),
+                Color32::from_rgb(255, 255, 255),
+            );
+            painter.text(
+                Pos2::new(card_rect.left() + 90.0, card_rect.top() + 10.0),
+                egui::Align2::LEFT_TOP,
+                &target.name,
+                FontId::proportional(12.0),
+                Color32::from_rgb(180, 215, 255),
+            );
+            painter.text(
+                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 32.0),
+                egui::Align2::LEFT_TOP,
+                format!("Tyyppi: {} • Tähdistö: {}", target.obj_type.name_fi(), target.constellation),
+                FontId::proportional(11.0),
+                Color32::from_rgb(170, 195, 230),
+            );
+            painter.text(
+                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 50.0),
+                egui::Align2::LEFT_TOP,
+                format!("Kirkkaus: mag {:.1} • Koko: {:.1}'", target.magnitude, target.size_arcmin),
+                FontId::proportional(11.0),
+                Color32::from_rgb(220, 210, 160),
+            );
+            painter.text(
+                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 68.0),
+                egui::Align2::LEFT_TOP,
+                format!("Suodatin: {}", target.filter),
+                FontId::proportional(11.0),
+                Color32::from_rgb(130, 230, 180),
+            );
+        }
+    }
+}

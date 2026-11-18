@@ -1,0 +1,23 @@
+mod app;
+mod starmap;
+mod telescope;
+
+use app::PhotonForgeV2App;
+
+fn main() -> eframe::Result<()> {
+    env_logger::init();
+
+    let native_options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("PhotonForge v2 – Pro Astrophotography & Planetarium")
+            .with_inner_size([1280.0, 840.0])
+            .with_min_inner_size([960.0, 600.0]),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "PhotonForge v2",
+        native_options,
+        Box::new(|_cc| Ok(Box::new(PhotonForgeV2App::default()))),
+    )
+}
