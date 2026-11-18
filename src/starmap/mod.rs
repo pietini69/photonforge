@@ -53,6 +53,7 @@ pub struct StarMapView {
     pub selected_target: Option<CatalogObject>,
     pub hovered_target: Option<CatalogObject>,
     pub target_scope_pos: Option<(f64, f64)>, // Live scope RA/Dec
+    pub is_rotating_reticle: bool,
 }
 
 impl Default for StarMapView {
@@ -82,6 +83,7 @@ impl Default for StarMapView {
             selected_target: None,
             hovered_target: None,
             target_scope_pos: None,
+            is_rotating_reticle: false,
         }
     }
 }
@@ -119,8 +121,43 @@ impl StarMapView {
         let (response, painter) = ui.allocate_painter(available_size, Sense::click_and_drag());
         let rect = response.rect;
 
+        let mouse_pos = ui.input(|i| i.pointer.hover_pos());
+
+        // Check if cursor is over the reticle rotation handle
+        let handle_pos = self.reticle.get_rotation_handle_pos(&self.camera, rect);
+        let is_hovering_handle = match (mouse_pos, handle_pos) {
+            (Some(mp), Some(hp)) => mp.distance(hp) < 18.0,
+            _ => false,
+        };
+
+        if is_hovering_handle && response.drag_started() {
+            self.is_rotating_reticle = true;
+        }
+
+        if self.is_rotating_reticle {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            if response.dragged() {
+                if let Some(mp) = mouse_pos {
+                    if let Some(target_center) = self.camera.project(self.reticle.center_ra_deg, self.reticle.center_dec_deg, rect) {
+                        let d = mp - target_center;
+                        let angle_rad = d.x.atan2(-d.y);
+                        let mut angle_deg = angle_rad.to_degrees();
+                        if angle_deg < 0.0 {
+                            angle_deg += 360.0;
+                        }
+                        self.reticle.set_rotation(angle_deg);
+                    }
+                }
+            }
+            if response.drag_stopped() {
+                self.is_rotating_reticle = false;
+            }
+        } else if is_hovering_handle {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+
         // 1. Mouse Drag / Pan (Level Horizon: Azimuth left/right, Altitude up/down)
-        if response.dragged() {
+        if response.dragged() && !self.is_rotating_reticle {
             let drag_delta = response.drag_delta();
             self.camera.pan(drag_delta.x, drag_delta.y, rect);
         }
@@ -129,7 +166,6 @@ impl StarMapView {
         let scroll_delta = ui.input(|i| i.raw_scroll_delta.y);
         if response.hovered() && scroll_delta.abs() > 0.0 {
             let factor = if scroll_delta > 0.0 { 0.88 } else { 1.14 };
-            let mouse_pos = ui.input(|i| i.pointer.hover_pos());
             self.camera.zoom_towards(factor, mouse_pos, rect);
         }
 
@@ -232,10 +268,20 @@ impl StarMapView {
         }
 
         // 10. Seestar Sensor Framing Reticle & Telescope Live Marker
-        self.reticle.render(&painter, &self.camera, rect, self.target_scope_pos);
+        self.reticle.render(
+            &painter,
+            &self.camera,
+            rect,
+            self.target_scope_pos,
+            is_hovering_handle || self.is_rotating_reticle,
+        );
 
         // 11. Click on empty space moves reticle target
-        if response.clicked() && self.hovered_target.is_none() {
+        if response.clicked()
+            && self.hovered_target.is_none()
+            && !is_hovering_handle
+            && !self.is_rotating_reticle
+        {
             if let Some(mp) = mouse_pos {
                 if rect.contains(mp) {
                     let (click_ra, click_dec) = self.camera.unproject(mp, rect);
@@ -397,7 +443,10 @@ impl StarMapView {
                 ui.separator();
                 ui.checkbox(&mut self.reticle.enabled, "🎯 Seestar Rajausruutu");
                 ui.checkbox(&mut self.reticle.show_rule_of_thirds, "📐 Kolmanneksen sääntö -apuviivat");
-                ui.checkbox(&mut self.reticle.show_mosaic, "🧩 Mosaiikkiruudukko");
+                let mut mosaic = self.reticle.show_mosaic;
+                if ui.checkbox(&mut mosaic, "🧩 Mosaiikkiruudukko").changed() {
+                    self.reticle.set_mosaic(mosaic);
+                }
             });
 
             // Reticle Settings menu
@@ -408,10 +457,34 @@ impl StarMapView {
                 ui.selectable_value(&mut self.reticle.model, reticle::TelescopeModel::DwarfII, "Dwarf II / III (3.00° × 2.00°)");
 
                 ui.separator();
-                ui.add(egui::Slider::new(&mut self.reticle.rotation_deg, 0.0..=360.0).text("Kiertokulma (PA) °"));
+                ui.label(RichText::new("Kuvakulma / Kiertokulma (PA):").strong().color(Color32::WHITE));
+                let mut rot = self.reticle.rotation_deg;
+                if ui.add(egui::Slider::new(&mut rot, 0.0..=360.0).text("°")).changed() {
+                    self.reticle.set_rotation(rot);
+                }
+
+                if self.reticle.show_mosaic {
+                    ui.label(
+                        RichText::new("🧩 Mosaiikki aktivoitu: Kiertokulma vaatii mosaiikin, sillä Seestarissa ei ole mekaanista kääntäjää.")
+                            .small()
+                            .color(Color32::from_rgb(255, 215, 80)),
+                    );
+                    if ui.small_button(RichText::new("↺ Palauta 0° (Yksittäiskuva)").color(Color32::WHITE)).clicked() {
+                        self.reticle.set_mosaic(false);
+                    }
+                } else {
+                    ui.label(
+                        RichText::new("ℹ️ Seestarin kenno on kiinteä (0°). Kiertokulman kääntäminen ottaa mosaiikin automaattisesti käyttöön.")
+                            .small()
+                            .color(Color32::from_rgb(160, 215, 245)),
+                    );
+                }
 
                 ui.separator();
-                ui.checkbox(&mut self.reticle.show_mosaic, "Mosaiikkisuunnittelu");
+                let mut mosaic = self.reticle.show_mosaic;
+                if ui.checkbox(&mut mosaic, "🧩 Mosaiikkisuunnittelu").changed() {
+                    self.reticle.set_mosaic(mosaic);
+                }
                 if self.reticle.show_mosaic {
                     ui.add(egui::Slider::new(&mut self.reticle.mosaic_cols, 1..=4).text("Sarakkeet"));
                     ui.add(egui::Slider::new(&mut self.reticle.mosaic_rows, 1..=4).text("Rivit"));
