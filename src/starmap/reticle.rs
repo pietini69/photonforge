@@ -10,6 +10,7 @@ pub enum TelescopeModel {
 }
 
 impl TelescopeModel {
+    #[allow(dead_code)]
     pub fn name(&self) -> &'static str {
         match self {
             TelescopeModel::SeestarS50 => "ZWO Seestar S50 (1.29° × 0.73°)",

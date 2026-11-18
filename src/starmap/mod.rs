@@ -11,12 +11,11 @@ pub mod textures;
 use catalog::{load_default_catalog, CatalogObject, DsoType};
 use constellations::Constellations;
 use coordinates::{
-    alt_az_to_ra_dec_deg, format_dec, format_ra_deg, ra_dec_deg_to_alt_az, DEFAULT_LATITUDE_DEG,
-    DEFAULT_LONGITUDE_DEG,
+    format_dec, format_ra_deg, DEFAULT_LATITUDE_DEG, DEFAULT_LONGITUDE_DEG,
 };
 use horizon::HorizonRenderer;
 use milkyway::MilkyWay;
-use projection::SkyCamera;
+use projection::{CameraMode, SkyCamera};
 use reticle::ReticleState;
 use stars::StarCatalog;
 use textures::DsoTextureManager;
@@ -90,8 +89,7 @@ impl Default for StarMapView {
 impl StarMapView {
     /// Centers camera and reticle onto an object
     pub fn jump_to(&mut self, ra_deg: f64, dec_deg: f64, target_fov: Option<f64>) {
-        self.camera.center_ra_deg = ra_deg;
-        self.camera.center_dec_deg = dec_deg;
+        self.camera.look_at_ra_dec(ra_deg, dec_deg);
         if let Some(fov) = target_fov {
             self.camera.fov_deg = fov;
         }
@@ -101,15 +99,14 @@ impl StarMapView {
 
     /// Looks towards a specific Azimuth and Altitude from the observer's location
     pub fn look_towards(&mut self, alt_deg: f64, az_deg: f64) {
-        let now_utc = Utc::now();
-        let (ra, dec) = alt_az_to_ra_dec_deg(alt_deg, az_deg, self.latitude, self.longitude, &now_utc);
-        self.camera.center_ra_deg = ra;
-        self.camera.center_dec_deg = dec;
+        self.camera.look_at_alt_az(alt_deg, az_deg);
     }
 
     /// Renders the entire interactive star chart viewport and HUD
     pub fn ui(&mut self, ui: &mut Ui) {
         let now_utc = Utc::now();
+        let lst = coordinates::lst_hours(&now_utc, self.longitude);
+        self.camera.update_observer(self.latitude, self.longitude, lst);
 
         // Ensure texture handles are registered with the GPU context
         self.textures.ensure_textures_loaded(ui.ctx());
@@ -122,17 +119,18 @@ impl StarMapView {
         let (response, painter) = ui.allocate_painter(available_size, Sense::click_and_drag());
         let rect = response.rect;
 
-        // 1. Mouse Drag / Pan
+        // 1. Mouse Drag / Pan (Level Horizon: Azimuth left/right, Altitude up/down)
         if response.dragged() {
             let drag_delta = response.drag_delta();
-            self.camera.pan(-drag_delta.x, drag_delta.y, rect);
+            self.camera.pan(drag_delta.x, drag_delta.y, rect);
         }
 
-        // 2. Mouse Scroll / Zoom
+        // 2. Mouse Scroll / CAD-Style Zoom towards cursor
         let scroll_delta = ui.input(|i| i.raw_scroll_delta.y);
         if response.hovered() && scroll_delta.abs() > 0.0 {
-            let factor = if scroll_delta > 0.0 { 0.90 } else { 1.11 };
-            self.camera.zoom(factor);
+            let factor = if scroll_delta > 0.0 { 0.88 } else { 1.14 };
+            let mouse_pos = ui.input(|i| i.pointer.hover_pos());
+            self.camera.zoom_towards(factor, mouse_pos, rect);
         }
 
         // 3. Deep Space Canvas Background (cosmic twilight)
@@ -164,9 +162,6 @@ impl StarMapView {
                 &painter,
                 &self.camera,
                 rect,
-                self.latitude,
-                self.longitude,
-                &now_utc,
             );
         }
 
@@ -256,14 +251,8 @@ impl StarMapView {
     }
 
     /// Renders the top toolbar with quick jumps, search, and direction controls
-    fn ui_toolbar(&mut self, ui: &mut Ui, now_utc: &chrono::DateTime<Utc>) {
-        let (cam_alt, cam_az) = ra_dec_deg_to_alt_az(
-            self.camera.center_ra_deg,
-            self.camera.center_dec_deg,
-            self.latitude,
-            self.longitude,
-            now_utc,
-        );
+    fn ui_toolbar(&mut self, ui: &mut Ui, _now_utc: &chrono::DateTime<Utc>) {
+        let (cam_alt, cam_az) = (self.camera.center_alt_deg, self.camera.center_az_deg);
 
         let cardinal = if cam_alt > 75.0 {
             "Zenith (Taivaanlaki)"
@@ -287,6 +276,24 @@ impl StarMapView {
 
         ui.horizontal_wrapped(|ui| {
             ui.heading(RichText::new("🌌 StarMap v2").color(Color32::from_rgb(0, 230, 255)).strong());
+            ui.separator();
+
+            // Mode Toggle Button (AltAz / Horizon vs Equatorial)
+            let (mode_text, mode_tt) = match self.camera.mode {
+                CameraMode::AltAz => ("🧭 Horisontti (Alt/Az)", "Horisontti pysyy suorassa vaakatasossa. Klikkaa vaihtaaksesi ekvatoriaaliseen (RA/Dec)."),
+                CameraMode::Equatorial => ("🌌 Ekvatoriaali (RA/Dec)", "Pohjoisnapa ylhäällä (RA/Dec). Klikkaa vaihtaaksesi vaakasuoraan horisonttinäkymään."),
+            };
+            if ui.add(egui::Button::new(RichText::new(mode_text).strong().color(Color32::from_rgb(0, 230, 255))))
+                .on_hover_text(mode_tt)
+                .clicked()
+            {
+                let next = match self.camera.mode {
+                    CameraMode::AltAz => CameraMode::Equatorial,
+                    CameraMode::Equatorial => CameraMode::AltAz,
+                };
+                self.camera.set_mode(next);
+            }
+
             ui.separator();
 
             // Current look direction badge (High contrast)
@@ -415,19 +422,13 @@ impl StarMapView {
     }
 
     /// Renders the floating HUD cards on top of the celestial canvas
-    fn ui_hud_overlay(&mut self, ui: &mut Ui, rect: Rect, now_utc: &chrono::DateTime<Utc>) {
-        let (alt, az) = ra_dec_deg_to_alt_az(
-            self.camera.center_ra_deg,
-            self.camera.center_dec_deg,
-            self.latitude,
-            self.longitude,
-            now_utc,
-        );
+    fn ui_hud_overlay(&mut self, ui: &mut Ui, rect: Rect, _now_utc: &chrono::DateTime<Utc>) {
+        let (alt, az) = (self.camera.center_alt_deg, self.camera.center_az_deg);
 
         // 1. Bottom-Left: Camera Info Card (High contrast)
         let info_rect = Rect::from_min_size(
-            Pos2::new(rect.left() + 15.0, rect.bottom() - 85.0),
-            Vec2::new(280.0, 70.0),
+            Pos2::new(rect.left() + 15.0, rect.bottom() - 90.0),
+            Vec2::new(310.0, 75.0),
         );
         let painter = ui.painter();
         painter.rect_filled(info_rect, 6.0, Color32::from_rgb(12, 18, 30));
@@ -455,7 +456,14 @@ impl StarMapView {
         painter.text(
             Pos2::new(info_rect.left() + 12.0, info_rect.top() + 48.0),
             egui::Align2::LEFT_TOP,
-            format!("Näkökenttä (FOV): {:.2}° • Helsinki (60.17° N)", self.camera.fov_deg),
+            format!(
+                "Näkökenttä: {:.2}° • {} • CAD-Zoom",
+                self.camera.fov_deg,
+                match self.camera.mode {
+                    CameraMode::AltAz => "Horisontti suorassa",
+                    CameraMode::Equatorial => "Ekvatoriaalinen",
+                }
+            ),
             FontId::proportional(11.0),
             Color32::from_rgb(190, 225, 255),
         );

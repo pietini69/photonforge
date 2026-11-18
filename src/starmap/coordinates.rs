@@ -39,17 +39,16 @@ pub fn lst_hours(dt: &DateTime<Utc>, lon_deg: f64) -> f64 {
     ((lst % 24.0) + 24.0) % 24.0
 }
 
-/// Converts Equatorial coordinates (RA in degrees, Dec in degrees) to Horizontal (Alt, Az in degrees)
-pub fn ra_dec_deg_to_alt_az(
+/// Converts Equatorial coordinates (RA in degrees, Dec in degrees) to Horizontal (Alt, Az in degrees) using precomputed LST
+#[inline]
+pub fn ra_dec_to_alt_az_fast(
     ra_deg: f64,
     dec_deg: f64,
     lat_deg: f64,
-    lon_deg: f64,
-    dt: &DateTime<Utc>,
+    lst_hours: f64,
 ) -> (f64, f64) {
     let ra_hours = ra_deg / 15.0;
-    let lst = lst_hours(dt, lon_deg);
-    let ha_hours = lst - ra_hours;
+    let ha_hours = lst_hours - ra_hours;
     let ha_rad = (ha_hours * 15.0).to_radians();
 
     let dec_rad = dec_deg.to_radians();
@@ -72,13 +71,13 @@ pub fn ra_dec_deg_to_alt_az(
     (alt_deg, az_deg)
 }
 
-/// Converts Horizontal coordinates (Alt in degrees, Az in degrees) to Equatorial (RA, Dec in degrees)
-pub fn alt_az_to_ra_dec_deg(
+/// Converts Horizontal coordinates (Alt in degrees, Az in degrees) to Equatorial (RA, Dec in degrees) using precomputed LST
+#[inline]
+pub fn alt_az_to_ra_dec_fast(
     alt_deg: f64,
     az_deg: f64,
     lat_deg: f64,
-    lon_deg: f64,
-    dt: &DateTime<Utc>,
+    lst_hours: f64,
 ) -> (f64, f64) {
     let alt_rad = alt_deg.to_radians();
     let az_rad = az_deg.to_radians();
@@ -94,11 +93,36 @@ pub fn alt_az_to_ra_dec_deg(
     let ha_rad = sin_ha.atan2(cos_ha);
     let ha_hours = ha_rad.to_degrees() / 15.0;
 
-    let lst = lst_hours(dt, lon_deg);
-    let ra_hours = ((lst - ha_hours) % 24.0 + 24.0) % 24.0;
+    let ra_hours = ((lst_hours - ha_hours) % 24.0 + 24.0) % 24.0;
     let ra_deg = ra_hours * 15.0;
 
     (ra_deg, dec_deg)
+}
+
+/// Converts Equatorial coordinates (RA in degrees, Dec in degrees) to Horizontal (Alt, Az in degrees)
+#[allow(dead_code)]
+pub fn ra_dec_deg_to_alt_az(
+    ra_deg: f64,
+    dec_deg: f64,
+    lat_deg: f64,
+    lon_deg: f64,
+    dt: &DateTime<Utc>,
+) -> (f64, f64) {
+    let lst = lst_hours(dt, lon_deg);
+    ra_dec_to_alt_az_fast(ra_deg, dec_deg, lat_deg, lst)
+}
+
+/// Converts Horizontal coordinates (Alt in degrees, Az in degrees) to Equatorial (RA, Dec in degrees)
+#[allow(dead_code)]
+pub fn alt_az_to_ra_dec_deg(
+    alt_deg: f64,
+    az_deg: f64,
+    lat_deg: f64,
+    lon_deg: f64,
+    dt: &DateTime<Utc>,
+) -> (f64, f64) {
+    let lst = lst_hours(dt, lon_deg);
+    alt_az_to_ra_dec_fast(alt_deg, az_deg, lat_deg, lst)
 }
 
 /// Formats RA (degrees) as HH:MM:SS
