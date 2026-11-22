@@ -48,6 +48,16 @@ impl eframe::App for PhotonForgeV2App {
         // Continuous repaint for smooth animations and live tracking
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
 
+        // Handle drag-and-drop files onto the window
+        let dropped_files = ctx.input(|i| i.raw.dropped_files.clone());
+        if !dropped_files.is_empty() && !self.studio.is_loading_files {
+            let paths: Vec<std::path::PathBuf> = dropped_files.into_iter().filter_map(|d| d.path).collect();
+            if !paths.is_empty() {
+                self.studio.start_loading_files(paths);
+                self.active_tab = ActiveTab::Processing;
+            }
+        }
+
         // Sync live telescope telemetry position with star map
         let telem = self.telescope.get_telemetry();
         self.starmap.target_scope_pos = Some((telem.ra_deg, telem.dec_deg));

@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use chrono::{DateTime, Datelike, Timelike, Utc};
 use std::f64::consts::PI;
 
