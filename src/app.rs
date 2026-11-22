@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::starmap::StarMapView;
 use crate::telescope::{SeestarState, TelescopeClient};
+use crate::processing::studio::ImageStudio;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActiveTab {
@@ -15,6 +16,7 @@ pub struct PhotonForgeV2App {
     pub active_tab: ActiveTab,
     pub starmap: StarMapView,
     pub telescope: Arc<TelescopeClient>,
+    pub studio: ImageStudio,
 }
 
 impl Default for PhotonForgeV2App {
@@ -23,6 +25,7 @@ impl Default for PhotonForgeV2App {
             active_tab: ActiveTab::StarMap,
             starmap: StarMapView::default(),
             telescope: Arc::new(TelescopeClient::new()),
+            studio: ImageStudio::default(),
         }
     }
 }
@@ -74,7 +77,7 @@ impl eframe::App for PhotonForgeV2App {
                     self.ui_telescope_panel(ui, &telem);
                 }
                 ActiveTab::Processing => {
-                    self.ui_processing_panel(ui);
+                    self.studio.ui(ui);
                 }
             });
     }
@@ -349,50 +352,6 @@ impl PhotonForgeV2App {
                         if ui.add(egui::Button::new(RichText::new("30s").color(Color32::WHITE).strong())).clicked() {}
                     });
                 });
-            });
-        });
-    }
-
-    fn ui_processing_panel(&mut self, ui: &mut Ui) {
-        ui.vertical_centered(|ui| {
-            ui.add_space(35.0);
-            ui.heading(
-                RichText::new("📸 Kuvankäsittely, Pinoaminen & Kalibrointi")
-                    .color(Color32::from_rgb(0, 230, 255))
-                    .strong(),
-            );
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new("PhotonForge v2 yhdistää v1-version pinoamis- ja käsittelymoottorit suoraan tähän näkymään.")
-                    .color(Color32::from_rgb(220, 235, 255)),
-            );
-            ui.add_space(20.0);
-
-            let frame = egui::Frame::NONE
-                .fill(Color32::from_rgb(14, 20, 34))
-                .stroke(Stroke::new(1.2_f32, Color32::from_rgb(45, 85, 150)))
-                .corner_radius(8.0)
-                .inner_margin(egui::Margin::symmetric(22, 20));
-
-            frame.show(ui, |ui| {
-                ui.set_width(520.0);
-                ui.heading(RichText::new("Valitse toiminto:").color(Color32::from_rgb(80, 220, 255)).strong());
-                ui.add_space(4.0);
-                ui.separator();
-                ui.add_space(10.0);
-
-                let action_btn = |ui: &mut Ui, label: &str| {
-                    ui.add_sized(
-                        [ui.available_width(), 32.0],
-                        egui::Button::new(RichText::new(label).color(Color32::WHITE).strong()),
-                    );
-                    ui.add_space(6.0);
-                };
-
-                action_btn(ui, "📂 Avaa FITS / XISF / RAW -tiedostot");
-                action_btn(ui, "🥞 Automaattinen pinoaminen (Lucky Imaging / Live Stacking)");
-                action_btn(ui, "✨ Histogrammin venytys (ArcSinh / MTF Stretch)");
-                action_btn(ui, "🪄 Taustakohinan ja valosaasteen poisto (Background Neutralization)");
             });
         });
     }

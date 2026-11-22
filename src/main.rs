@@ -1,3 +1,6 @@
+pub mod i18n;
+pub mod core;
+pub mod processing;
 mod app;
 mod starmap;
 mod telescope;
