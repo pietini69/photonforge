@@ -147,3 +147,53 @@ pub fn format_dec(dec_deg: f64) -> String {
     let s = ((abs_dec - d as f64 - m as f64 / 60.0) * 3600.0).round() as u32;
     format!("{}{:02}° {:02}' {:02}\"", sign, d, m, s)
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MoonPhase {
+    pub illumination_pct: f32, // 0.0 .. 100.0%
+    pub age_days: f64,         // 0.0 .. 29.53
+    pub phase_name: &'static str,
+    pub emoji: &'static str,
+    pub astro_rating: &'static str,
+}
+
+/// Calculates lunar phase, illumination percentage, and astrophotography suitability
+pub fn calculate_moon_phase(dt: &DateTime<Utc>) -> MoonPhase {
+    let jd = julian_date(dt);
+    // Known reference new moon: 2000-01-06 18:14 UTC -> JD 2451549.5
+    let synodic_month = 29.530588853;
+    let days_since_new = jd - 2451549.5;
+    let mut phase = (days_since_new / synodic_month).fract();
+    if phase < 0.0 {
+        phase += 1.0;
+    }
+    let age_days = phase * synodic_month;
+    let illumination_pct = ((1.0 - (phase * 2.0 * PI).cos()) / 2.0 * 100.0) as f32;
+
+    let (phase_name, emoji, rating) = if phase < 0.03 || phase >= 0.97 {
+        ("Uusikuu", "🌑", "Erinomainen (Pimeä taivas)")
+    } else if phase < 0.22 {
+        ("Kasvava sirppi", "🌒", "Hyvä syvän taivaan kuvaukseen")
+    } else if phase < 0.28 {
+        ("Ensimmäinen neljännes", "🌓", "Kohtalainen (Puolikuu)")
+    } else if phase < 0.47 {
+        ("Kasvava kupera", "🌔", "Käytä Dual-Band / LP -suodatinta")
+    } else if phase < 0.53 {
+        ("Täysikuu", "🌕", "Kirkas täysikuu (Suosi kapeakaistaa)")
+    } else if phase < 0.72 {
+        ("Vähenevä kupera", "🌖", "Käytä Dual-Band / LP -suodatinta")
+    } else if phase < 0.78 {
+        ("Viimeinen neljännes", "🌗", "Kohtalainen (Puolikuu)")
+    } else {
+        ("Vähenevä sirppi", "🌘", "Hyvä syvän taivaan kuvaukseen")
+    };
+
+    MoonPhase {
+        illumination_pct,
+        age_days,
+        phase_name,
+        emoji,
+        astro_rating: rating,
+    }
+}
+

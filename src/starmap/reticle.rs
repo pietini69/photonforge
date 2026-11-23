@@ -1,34 +1,6 @@
 use egui::{Color32, FontId, Painter, Pos2, Rect, Stroke, Vec2};
 use super::projection::SkyCamera;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum TelescopeModel {
-    SeestarS50,
-    SeestarS30,
-    DwarfII,
-    Custom,
-}
-
-impl TelescopeModel {
-    #[allow(dead_code)]
-    pub fn name(&self) -> &'static str {
-        match self {
-            TelescopeModel::SeestarS50 => "ZWO Seestar S50 (1.29° × 0.73°)",
-            TelescopeModel::SeestarS30 => "ZWO Seestar S30 (1.80° × 1.00°)",
-            TelescopeModel::DwarfII => "Dwarf II / III (3.00° × 2.00°)",
-            TelescopeModel::Custom => "Oma kaukoputki / kenno",
-        }
-    }
-
-    pub fn fov_deg(&self) -> (f64, f64) {
-        match self {
-            TelescopeModel::SeestarS50 => (1.29, 0.73),
-            TelescopeModel::SeestarS30 => (1.80, 1.00),
-            TelescopeModel::DwarfII => (3.00, 2.00),
-            TelescopeModel::Custom => (1.29, 0.73),
-        }
-    }
-}
+pub use crate::telescope::mosaic::TelescopeModel;
 
 #[derive(Clone, Debug)]
 pub struct ReticleState {
@@ -51,8 +23,8 @@ impl Default for ReticleState {
         Self {
             enabled: true,
             model: TelescopeModel::SeestarS50,
-            custom_w_deg: 1.29,
-            custom_h_deg: 0.73,
+            custom_w_deg: 1.28,
+            custom_h_deg: 0.72,
             center_ra_deg: 84.0, // Default Orion/M42
             center_dec_deg: -5.4,
             rotation_deg: 0.0,
@@ -70,7 +42,8 @@ impl ReticleState {
         if self.model == TelescopeModel::Custom {
             (self.custom_w_deg, self.custom_h_deg)
         } else {
-            self.model.fov_deg()
+            let (w, h) = self.model.fov_deg();
+            (w as f64, h as f64)
         }
     }
 

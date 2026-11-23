@@ -450,11 +450,11 @@ impl StarMapView {
             });
 
             // Reticle Settings menu
-            ui.menu_button(RichText::new("🔭 Seestar Rajain").color(Color32::from_rgb(220, 235, 255)), |ui| {
-                ui.label(RichText::new("Teleskooppi:").strong().color(Color32::WHITE));
-                ui.selectable_value(&mut self.reticle.model, reticle::TelescopeModel::SeestarS50, "ZWO Seestar S50 (1.29° × 0.73°)");
-                ui.selectable_value(&mut self.reticle.model, reticle::TelescopeModel::SeestarS30, "ZWO Seestar S30 (1.80° × 1.00°)");
-                ui.selectable_value(&mut self.reticle.model, reticle::TelescopeModel::DwarfII, "Dwarf II / III (3.00° × 2.00°)");
+            ui.menu_button(RichText::new("🔭 Rajain & Kaukoputki").color(Color32::from_rgb(220, 235, 255)), |ui| {
+                ui.label(RichText::new("Valitse kaukoputki / kenno:").strong().color(Color32::WHITE));
+                for &model in crate::telescope::mosaic::TelescopeModel::all() {
+                    ui.selectable_value(&mut self.reticle.model, model, model.display_name());
+                }
 
                 ui.separator();
                 ui.label(RichText::new("Kuvakulma / Kiertokulma (PA):").strong().color(Color32::WHITE));

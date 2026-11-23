@@ -77,6 +77,7 @@ pub struct ImageStudio {
     pub viewer: ImageViewer,
     pub crop_state: ManualCropState,
     pub image_id: usize,
+    pub show_original_preview: bool,
 
     pub active_tool: StudioTool,
     pub status: Option<(String, Color32)>,
@@ -207,6 +208,7 @@ impl Default for ImageStudio {
             viewer: ImageViewer::default(),
             crop_state: ManualCropState::default(),
             image_id: 1,
+            show_original_preview: false,
             active_tool: StudioTool::Stretch,
             status: None,
 
@@ -645,6 +647,57 @@ impl ImageStudio {
                 self.status = Some((format!("❌ Taustan poistovirhe: {}", e), Color32::from_rgb(255, 90, 90)));
             }
         }
+    }
+
+    /// Executes the 1-Click Astrophotography Magic Polish:
+    /// 1. Gentle ABE background extraction (Subtraction, degree 1) to remove gradients
+    /// 2. SCNR green noise removal (amount 0.85) to eliminate synthetic green cast
+    /// 3. Auto-STF stretch computation
+    /// 4. Color Saturation boost (+25%) to bring out vibrant Ha red and OIII teal
+    pub fn magic_astro_polish(&mut self) {
+        let active_arc = self.images.get(self.active_image_index).cloned();
+        let Some(active) = active_arc else { return };
+
+        self.push_undo("✨ Tähtikuvan Pikaparannus (Magic Polish)");
+        let mut img = (*active).clone();
+
+        // 1. Gentle ABE Background Extraction
+        if let Ok(bg_sub) = BackgroundExtractor::extract(&img, 1, ExtractionMode::Subtraction) {
+            img = bg_sub;
+        }
+
+        // 2. SCNR Green Noise Neutralization
+        if img.is_rgb() {
+            if let Ok(scnr_img) = Scnr::remove_green(&img, 0.85) {
+                img = scnr_img;
+            }
+        }
+
+        // 3. Auto-STF stretch computation
+        self.stf = StfParameters::compute_auto(&img, false);
+
+        // 4. Color Saturation boost (+25%)
+        if img.is_rgb() {
+            let sat_mult = 1.25_f32;
+            let pixels = img.width * img.height;
+            for i in 0..pixels {
+                let r = img.data[i];
+                let g = img.data[pixels + i];
+                let b = img.data[2 * pixels + i];
+                let gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                img.data[i] = (gray + (r - gray) * sat_mult).clamp(0.0, 1.0);
+                img.data[pixels + i] = (gray + (g - gray) * sat_mult).clamp(0.0, 1.0);
+                img.data[2 * pixels + i] = (gray + (b - gray) * sat_mult).clamp(0.0, 1.0);
+            }
+        }
+
+        let new_arc = Arc::new(img);
+        self.images[self.active_image_index] = new_arc;
+        self.image_id = self.image_id.wrapping_add(1);
+        self.status = Some((
+            "✨ Tähtikuvan Pikaparannus suoritettu (ABE + SCNR + Auto-STF + Värit)!".to_string(),
+            Color32::from_rgb(0, 255, 200),
+        ));
     }
 
     pub fn apply_scnr(&mut self) {
@@ -1637,6 +1690,45 @@ impl ImageStudio {
 
                     ui.separator();
 
+                    // Magic Astro Polish 1-click button
+                    let magic_btn = egui::Button::new(
+                        RichText::new("✨ Tähtikuvan Pikaparannus")
+                            .color(Color32::from_rgb(0, 255, 230))
+                            .strong()
+                    )
+                    .fill(Color32::from_rgb(18, 42, 60))
+                    .stroke(Stroke::new(1.2_f32, Color32::from_rgb(0, 230, 255)));
+
+                    if ui.add(magic_btn)
+                        .on_hover_text("Automaattinen 1-klikkauksen käsittelyketju:\n• ABE taustangradientin tasoitus\n• SCNR vihreän sensorikohinan poisto\n• Auto-STF histogrammivenytys\n• Värikylläisyyden korostus (+25%)")
+                        .clicked()
+                    {
+                        self.magic_astro_polish();
+                    }
+
+                    // Before/After comparison toggle
+                    if self.original_image.is_some() {
+                        let compare_text = if self.show_original_preview {
+                            "👁️ Näytä käsitelty"
+                        } else {
+                            "👁️ Vertaa alkuperäiseen"
+                        };
+                        let compare_color = if self.show_original_preview {
+                            Color32::from_rgb(255, 215, 80)
+                        } else {
+                            Color32::from_rgb(200, 230, 255)
+                        };
+                        if ui.add(egui::Button::new(RichText::new(compare_text).color(compare_color).strong()))
+                            .on_hover_text("Vertaile käsiteltyä kuvaa muokkaamattomaan alkuperäiseen")
+                            .clicked()
+                        {
+                            self.show_original_preview = !self.show_original_preview;
+                            self.image_id = self.image_id.wrapping_add(1);
+                        }
+                    }
+
+                    ui.separator();
+
                     let has_undo = !self.undo_stack.is_empty();
                     if ui.add_enabled(has_undo, egui::Button::new(RichText::new("↶ Kumoa").color(if has_undo { Color32::WHITE } else { Color32::GRAY }))).clicked() {
                         self.undo();
@@ -1653,11 +1745,17 @@ impl ImageStudio {
 
                     ui.separator();
 
-                    if ui.button("1:1 (100%)").clicked() {
+                    if ui.small_button("Sovita").on_hover_text("Sovita kuva näyttöön").clicked() {
+                        self.viewer.reset_view();
+                    }
+                    if ui.small_button("50%").clicked() {
+                        self.viewer.set_zoom(0.5);
+                    }
+                    if ui.small_button("100%").on_hover_text("Todellinen pikselikoko 1:1").clicked() {
                         self.viewer.set_1_to_1();
                     }
-                    if ui.button("Sovita näyttöön").clicked() {
-                        self.viewer.reset_view();
+                    if ui.small_button("200%").clicked() {
+                        self.viewer.set_zoom(2.0);
                     }
 
                     ui.label("Zoom:");
@@ -1691,7 +1789,11 @@ impl ImageStudio {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(Color32::from_rgb(8, 10, 16)))
             .show_inside(ui, |ui| {
-                let active_arc = self.images.get(self.active_image_index).cloned();
+                let active_arc = if self.show_original_preview && self.original_image.is_some() {
+                    self.original_image.as_ref().map(|img| Arc::new(img.clone()))
+                } else {
+                    self.images.get(self.active_image_index).cloned()
+                };
                 let img_ref = active_arc.as_deref();
 
                 let annotation = if self.annotation_config.enabled {
@@ -1709,6 +1811,16 @@ impl ImageStudio {
                     Some(&mut self.crop_state),
                     annotation,
                 );
+
+                if self.show_original_preview {
+                    ui.painter().text(
+                        egui::pos2(ui.available_rect_before_wrap().left() + 15.0, ui.available_rect_before_wrap().top() + 15.0),
+                        egui::Align2::LEFT_TOP,
+                        "👁️ ESITETÄÄN ALKUPERÄISTÄ KUVAA (RAAKA)",
+                        egui::FontId::proportional(14.0),
+                        Color32::from_rgb(255, 215, 80),
+                    );
+                }
 
                 match crop_action {
                     CropAction::Apply => {

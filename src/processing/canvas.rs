@@ -159,6 +159,11 @@ impl ImageViewer {
         self.fit_to_window = false;
     }
 
+    pub fn set_zoom(&mut self, factor: f32) {
+        self.zoom = factor;
+        self.fit_to_window = false;
+    }
+
     pub fn update_texture(
         &mut self,
         ctx: &egui::Context,
