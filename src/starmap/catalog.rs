@@ -14,6 +14,14 @@ pub enum DsoType {
 }
 
 impl DsoType {
+    pub fn is_nebula(&self) -> bool {
+        matches!(self, DsoType::EmissionNebula | DsoType::ReflectionNebula | DsoType::PlanetaryNebula | DsoType::SupernovaRemnant)
+    }
+
+    pub fn is_cluster(&self) -> bool {
+        matches!(self, DsoType::OpenCluster | DsoType::GlobularCluster)
+    }
+
     pub fn name_fi(&self) -> &'static str {
         match self {
             DsoType::Galaxy => "Galaksi",
@@ -53,6 +61,51 @@ impl DsoType {
             DsoType::SupernovaRemnant => (255, 130, 210),
             DsoType::Star => (255, 255, 240),
             DsoType::Planet => (255, 220, 85),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CatalogFilter {
+    All,
+    Galaxies,
+    Nebulae,
+    Clusters,
+    Planets,
+    Stars,
+}
+
+impl CatalogFilter {
+    pub fn all() -> &'static [CatalogFilter] {
+        &[
+            CatalogFilter::All,
+            CatalogFilter::Galaxies,
+            CatalogFilter::Nebulae,
+            CatalogFilter::Clusters,
+            CatalogFilter::Planets,
+            CatalogFilter::Stars,
+        ]
+    }
+
+    pub fn matches(&self, dso: DsoType) -> bool {
+        match self {
+            CatalogFilter::All => true,
+            CatalogFilter::Galaxies => dso == DsoType::Galaxy,
+            CatalogFilter::Nebulae => dso.is_nebula(),
+            CatalogFilter::Clusters => dso.is_cluster(),
+            CatalogFilter::Planets => dso == DsoType::Planet,
+            CatalogFilter::Stars => dso == DsoType::Star,
+        }
+    }
+
+    pub fn label_fi(&self) -> &'static str {
+        match self {
+            CatalogFilter::All => "Kaikki",
+            CatalogFilter::Galaxies => "🌀 Galaksit",
+            CatalogFilter::Nebulae => "🔴 Sumut",
+            CatalogFilter::Clusters => "✨ Joukot",
+            CatalogFilter::Planets => "🪐 Planeetat",
+            CatalogFilter::Stars => "⭐ Tähdet",
         }
     }
 }

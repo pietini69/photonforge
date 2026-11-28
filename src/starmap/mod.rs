@@ -8,7 +8,7 @@ pub mod reticle;
 pub mod stars;
 pub mod textures;
 
-use catalog::{load_default_catalog, CatalogObject, DsoType};
+use catalog::{load_default_catalog, CatalogFilter, CatalogObject, DsoType};
 use constellations::Constellations;
 use coordinates::{
     format_dec, format_ra_deg, DEFAULT_LATITUDE_DEG, DEFAULT_LONGITUDE_DEG,
@@ -47,6 +47,7 @@ pub struct StarMapView {
     pub show_dso_textures: bool,
     pub show_dso_markers: bool,
     pub show_horizon: bool,
+    pub filter_category: CatalogFilter,
 
     // Interaction state
     pub search_query: String,
@@ -78,6 +79,7 @@ impl Default for StarMapView {
             show_dso_textures: true,
             show_dso_markers: true,
             show_horizon: true,
+            filter_category: CatalogFilter::All,
 
             search_query: String::new(),
             selected_target: None,
@@ -207,6 +209,9 @@ impl StarMapView {
 
         if self.show_dso_markers {
             for obj in &self.catalog {
+                if !self.filter_category.matches(obj.obj_type) {
+                    continue;
+                }
                 if let Some(pos) = self.camera.project(obj.ra_deg, obj.dec_deg, rect) {
                     if !rect.contains(pos) {
                         continue;
@@ -297,7 +302,7 @@ impl StarMapView {
     }
 
     /// Renders the top toolbar with quick jumps, search, and direction controls
-    fn ui_toolbar(&mut self, ui: &mut Ui, _now_utc: &chrono::DateTime<Utc>) {
+    fn ui_toolbar(&mut self, ui: &mut Ui, now_utc: &chrono::DateTime<Utc>) {
         let (cam_alt, cam_az) = (self.camera.center_alt_deg, self.camera.center_az_deg);
 
         let cardinal = if cam_alt > 75.0 {
@@ -400,18 +405,86 @@ impl StarMapView {
 
             ui.separator();
 
+            // Category filter chips
+            ui.label(RichText::new("Luokka:").strong().color(Color32::from_rgb(220, 235, 255)));
+            for &fc in CatalogFilter::all() {
+                let is_sel = self.filter_category == fc;
+                if ui.selectable_label(is_sel, fc.label_fi()).clicked() {
+                    self.filter_category = fc;
+                }
+            }
+
+            ui.separator();
+
             // Search bar
             ui.label(RichText::new("🔍").color(Color32::from_rgb(220, 235, 255)));
             let search_edit = ui.add(
                 egui::TextEdit::singleline(&mut self.search_query)
                     .hint_text("Etsi M31, Orion...")
-                    .desired_width(115.0),
+                    .desired_width(125.0),
             );
-            if search_edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+
+            let mut jump_target: Option<CatalogObject> = None;
+
+            if !self.search_query.trim().is_empty() {
+                if ui.small_button("✕").on_hover_text("Tyhjennä haku").clicked() {
+                    self.search_query.clear();
+                }
+
+                // Show live floating suggestions popup under search
+                let q = self.search_query.trim().to_lowercase();
+                let matches: Vec<CatalogObject> = self.catalog.iter()
+                    .filter(|o| {
+                        if !self.filter_category.matches(o.obj_type) {
+                            return false;
+                        }
+                        o.id.to_lowercase().contains(&q)
+                            || o.name.to_lowercase().contains(&q)
+                            || o.constellation.to_lowercase().contains(&q)
+                    })
+                    .take(8)
+                    .cloned()
+                    .collect();
+
+                if !matches.is_empty() {
+                    egui::Window::new("🔍 Kohteet")
+                        .collapsible(false)
+                        .resizable(false)
+                        .default_width(320.0)
+                        .current_pos(Pos2::new(search_edit.rect.left(), search_edit.rect.bottom() + 4.0))
+                        .show(ui.ctx(), |ui| {
+                            ui.label(RichText::new(format!("Löydetty {} kohdetta:", matches.len())).small().color(Color32::from_rgb(170, 205, 240)));
+                            ui.separator();
+                            for target in matches {
+                                let (alt, _) = coordinates::ra_dec_deg_to_alt_az(target.ra_deg, target.dec_deg, self.latitude, self.longitude, now_utc);
+                                let is_up = alt > 0.0;
+                                let alt_text = if is_up {
+                                    format!("Alt: {:+.0}° 🟢", alt)
+                                } else {
+                                    format!("Alt: {:+.0}° 🔴", alt)
+                                };
+                                let btn_text = format!("{} {} • {} ({}) [{}]", target.obj_type.icon(), target.id, target.name, target.constellation, alt_text);
+                                let btn = egui::Button::new(RichText::new(btn_text).color(if is_up { Color32::WHITE } else { Color32::from_rgb(180, 180, 180) }).size(12.0))
+                                    .fill(if is_up { Color32::from_rgb(20, 32, 48) } else { Color32::from_rgb(24, 24, 28) });
+
+                                if ui.add_sized([ui.available_width(), 26.0], btn).clicked() {
+                                    jump_target = Some(target);
+                                }
+                            }
+                        });
+                }
+            }
+
+            if let Some(target) = jump_target {
+                self.jump_to(target.ra_deg, target.dec_deg, Some(2.5));
+                self.selected_target = Some(target);
+                self.search_query.clear();
+            } else if search_edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                 let q = self.search_query.trim().to_lowercase();
                 if let Some(target) = self.catalog.iter().find(|o| o.id.to_lowercase() == q || o.name.to_lowercase().contains(&q)).cloned() {
                     self.jump_to(target.ra_deg, target.dec_deg, Some(2.5));
                     self.selected_target = Some(target);
+                    self.search_query.clear();
                 }
             }
 
@@ -495,7 +568,7 @@ impl StarMapView {
     }
 
     /// Renders the floating HUD cards on top of the celestial canvas
-    fn ui_hud_overlay(&mut self, ui: &mut Ui, rect: Rect, _now_utc: &chrono::DateTime<Utc>) {
+    fn ui_hud_overlay(&mut self, ui: &mut Ui, rect: Rect, now_utc: &chrono::DateTime<Utc>) {
         let (alt, az) = (self.camera.center_alt_deg, self.camera.center_az_deg);
 
         // 1. Bottom-Left: Camera Info Card (High contrast)
@@ -545,8 +618,8 @@ impl StarMapView {
         let target_to_show = self.hovered_target.as_ref().or(self.selected_target.as_ref());
         if let Some(target) = target_to_show {
             let card_rect = Rect::from_min_size(
-                Pos2::new(rect.right() - 320.0, rect.bottom() - 115.0),
-                Vec2::new(305.0, 100.0),
+                Pos2::new(rect.right() - 330.0, rect.bottom() - 130.0),
+                Vec2::new(315.0, 115.0),
             );
             painter.rect_filled(card_rect, 6.0, Color32::from_rgb(14, 22, 36));
             painter.rect_stroke(
@@ -555,6 +628,15 @@ impl StarMapView {
                 Stroke::new(1.4_f32, Color32::from_rgb(0, 230, 255)),
                 egui::StrokeKind::Inside,
             );
+
+            let (target_alt, target_az) = coordinates::ra_dec_deg_to_alt_az(target.ra_deg, target.dec_deg, self.latitude, self.longitude, now_utc);
+            let alt_status = if target_alt >= 25.0 {
+                ("🟢 Paras kuvausalue", Color32::from_rgb(80, 255, 170))
+            } else if target_alt > 0.0 {
+                ("🟡 Matalalla", Color32::from_rgb(255, 215, 80))
+            } else {
+                ("🔴 Horisontin alla", Color32::from_rgb(255, 120, 100))
+            };
 
             painter.text(
                 Pos2::new(card_rect.left() + 12.0, card_rect.top() + 8.0),
@@ -571,24 +653,31 @@ impl StarMapView {
                 Color32::from_rgb(180, 230, 255),
             );
             painter.text(
-                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 34.0),
+                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 32.0),
                 egui::Align2::LEFT_TOP,
                 format!("Tyyppi: {} • Tähdistö: {}", target.obj_type.name_fi(), target.constellation),
-                FontId::proportional(12.0),
+                FontId::proportional(11.5),
                 Color32::from_rgb(220, 235, 255),
             );
             painter.text(
-                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 54.0),
+                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 50.0),
+                egui::Align2::LEFT_TOP,
+                format!("Korkeus: {:+.1}° (Az {:.0}°) • {}", target_alt, target_az, alt_status.0),
+                FontId::proportional(11.5),
+                alt_status.1,
+            );
+            painter.text(
+                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 68.0),
                 egui::Align2::LEFT_TOP,
                 format!("Kirkkaus: mag {:.1} • Koko: {:.1}'", target.magnitude, target.size_arcmin),
-                FontId::proportional(12.0),
+                FontId::proportional(11.5),
                 Color32::from_rgb(255, 235, 140),
             );
             painter.text(
-                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 74.0),
+                Pos2::new(card_rect.left() + 12.0, card_rect.top() + 86.0),
                 egui::Align2::LEFT_TOP,
-                format!("Suodatin: {}", target.filter),
-                FontId::proportional(12.0),
+                format!("Suositeltu suodatin: {}", target.filter),
+                FontId::proportional(11.5),
                 Color32::from_rgb(100, 255, 180),
             );
         }
