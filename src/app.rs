@@ -12,7 +12,7 @@ use crate::telescope::coordinates::{
     calculate_moon_phase, format_dec, format_ra, lst_hours, DEFAULT_LATITUDE_DEG,
     DEFAULT_LONGITUDE_DEG,
 };
-use crate::processing::studio::ImageStudio;
+use crate::processing::studio::{ImageStudio, StudioTool};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActiveTab {
@@ -52,11 +52,23 @@ impl Default for PhotonForgeV2App {
         client.set_simulation(cfg.is_simulation);
 
         let ip_init = cfg.last_ip.clone();
+        let args: Vec<String> = std::env::args().collect();
+        let initial_tab = if args.iter().any(|a| a == "--studio" || a == "studio" || a == "--stacking" || a == "stacking") {
+            ActiveTab::Processing
+        } else {
+            ActiveTab::StarMap
+        };
+
+        let mut studio = ImageStudio::default();
+        if args.iter().any(|a| a == "--stacking" || a == "stacking") {
+            studio.active_tool = StudioTool::Stacking;
+        }
+
         Self {
-            active_tab: ActiveTab::StarMap,
+            active_tab: initial_tab,
             starmap: StarMapView::default(),
             telescope: client,
-            studio: ImageStudio::default(),
+            studio,
             sequencer: Arc::new(NightSequencer::new()),
             ingest_manager: Arc::new(LiveIngestManager::new()),
             telescope_config: cfg,
@@ -123,6 +135,17 @@ impl eframe::App for PhotonForgeV2App {
                 self.active_tab = ActiveTab::Processing;
             }
         }
+
+        // Global keyboard navigation shortcuts: Cmd+1 / Cmd+2 / Cmd+3
+        ctx.input(|i| {
+            if i.modifiers.command && i.key_pressed(egui::Key::Num1) {
+                self.active_tab = ActiveTab::StarMap;
+            } else if i.modifiers.command && i.key_pressed(egui::Key::Num2) {
+                self.active_tab = ActiveTab::Telescope;
+            } else if i.modifiers.command && i.key_pressed(egui::Key::Num3) {
+                self.active_tab = ActiveTab::Processing;
+            }
+        });
 
         // Sync live telescope telemetry position with star map
         let telem = self.telescope.get_telemetry();
