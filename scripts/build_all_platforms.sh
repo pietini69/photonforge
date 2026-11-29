@@ -19,6 +19,10 @@ export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
 # 1. macOS Universal
 echo "==> 1/3 Building macOS Universal..."
 ./scripts/build_dmg.sh universal
+if [ -f "$DIST_DIR/PhotonForge-${VERSION}-universal.dmg" ]; then
+    cp "$DIST_DIR/PhotonForge-${VERSION}-universal.dmg" "$DIST_DIR/PhotonForge-v2-${VERSION}-universal.dmg"
+    cp "$DIST_DIR/PhotonForge-${VERSION}-macos-universal.zip" "$DIST_DIR/PhotonForge-v2-${VERSION}-macos-universal.zip"
+fi
 
 # 2. Windows x86_64
 echo "==> 2/3 Building Windows x86_64..."
@@ -49,7 +53,6 @@ rm -rf "$DIST_DIR/win_tmp"
 
 # 3. Linux x86_64
 echo "==> 3/3 Building Linux x86_64..."
-export BINDGEN_EXTRA_CLANG_ARGS="-I/tmp/linux_headers/usr/include -I/tmp/linux_headers/usr/include/x86_64-linux-gnu"
 cargo zigbuild --release --target x86_64-unknown-linux-gnu
 mkdir -p "$DIST_DIR/linux_tmp"
 cp "$PROJECT_DIR/target/x86_64-unknown-linux-gnu/release/photon_forge_v2" "$DIST_DIR/linux_tmp/"
