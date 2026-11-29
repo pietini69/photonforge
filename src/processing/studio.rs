@@ -1316,8 +1316,10 @@ impl ImageStudio {
             fraction: 0.0,
         });
 
+        let scale = self.stacking_config.drizzle_scale.clamp(1, 4);
+        let drizzle_str = if scale > 1 { format!(" ({}x Drizzle)", scale) } else { "".to_string() };
         self.status = Some((
-            format!("⏳ Pinotaan {} osakuvaa taustalla...", total_frames),
+            format!("⏳ Pinotaan {} osakuvaa taustalla{}...", total_frames, drizzle_str),
             Color32::from_rgb(0, 230, 255),
         ));
 
@@ -1342,11 +1344,12 @@ impl ImageStudio {
             let res = Stacker::stack_with_progress(&images_to_stack, &config, Some(Box::new(on_progress)), cancel_token);
             let duration = start.elapsed();
             let res_with_name = res.map(|mut img| {
+                let drizzle_tag = if config.drizzle_scale > 1 { format!("_{}xDrizzle", config.drizzle_scale) } else { "".to_string() };
                 if let Some(ref f) = filt_tag {
-                    img.metadata.file_name = format!("Master_Stack_{}_{}frames.fits", f, total_frames);
+                    img.metadata.file_name = format!("Master_Stack_{}_{}frames{}.fits", f, total_frames, drizzle_tag);
                     img.metadata.filter_name = Some(f.clone());
                 } else {
-                    img.metadata.file_name = format!("Master_Stack_{}_frames.fits", total_frames);
+                    img.metadata.file_name = format!("Master_Stack_{}_frames{}.fits", total_frames, drizzle_tag);
                 }
                 img
             });
@@ -1462,8 +1465,10 @@ impl ImageStudio {
                             }
                             self.viewer.reset_view();
                             self.active_tool = StudioTool::Stretch;
+                            let scale = self.stacking_config.drizzle_scale.clamp(1, 4);
+                            let drizzle_str = if scale > 1 { format!(" [{}x Drizzle]", scale) } else { "".to_string() };
                             self.status = Some((
-                                format!("🎉 Pinoaminen valmis! {} kuvaa yhdistetty master-kuvaksi (kesto: {:.1} s).", total_stacked, duration.as_secs_f32()),
+                                format!("🎉 Pinoaminen valmis! {} kuvaa yhdistetty master-kuvaksi{} (kesto: {:.1} s).", total_stacked, drizzle_str, duration.as_secs_f32()),
                                 Color32::from_rgb(0, 255, 180),
                             ));
                         }
@@ -2288,6 +2293,44 @@ impl ImageStudio {
         ui.add_space(8.0);
         ui.group(|ui| {
             ui.set_max_width(ui.available_width());
+            ui.strong("🔍 Resoluution skaalaus (Drizzle):");
+            ui.add_space(3.0);
+            ui.label(
+                RichText::new("Drizzle rekonstruoi dither-alipikselisiirtymistä korkeamman resoluution ja pyöreämmät tähdet.")
+                    .small()
+                    .color(Color32::from_rgb(140, 170, 205)),
+            );
+            ui.add_space(4.0);
+
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut self.stacking_config.drizzle_scale, 1, "1x (Normaali)");
+                ui.selectable_value(&mut self.stacking_config.drizzle_scale, 2, "✨ 2x Drizzle");
+                ui.selectable_value(&mut self.stacking_config.drizzle_scale, 3, "✨ 3x Drizzle");
+                ui.selectable_value(&mut self.stacking_config.drizzle_scale, 4, "✨ 4x Drizzle");
+            });
+
+            if self.stacking_config.drizzle_scale > 1 {
+                ui.add_space(4.0);
+                let scale = self.stacking_config.drizzle_scale;
+                let dim_text = if !self.images.is_empty() {
+                    let w = self.images[0].width * scale;
+                    let h = self.images[0].height * scale;
+                    format!("Tulos: {} × {} px ({}× pikselimäärä)", w, h, scale * scale)
+                } else {
+                    format!("{}× pikselimäärä", scale * scale)
+                };
+                ui.label(
+                    RichText::new(format!("🔍 {}x Drizzle valittu • {}", scale, dim_text))
+                        .small()
+                        .strong()
+                        .color(Color32::from_rgb(0, 240, 220)),
+                );
+            }
+        });
+
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.set_max_width(ui.available_width());
             ui.strong("📊 Pinoamismenetelmä:");
             ui.add_space(2.0);
 
@@ -2332,7 +2375,12 @@ impl ImageStudio {
             });
         } else {
             let can_stack = count >= 2;
-            let btn_text = format!("🚀 Aloita pinoaminen ({} osakuvaa)", count);
+            let scale = self.stacking_config.drizzle_scale.clamp(1, 4);
+            let btn_text = if scale > 1 {
+                format!("🚀 Aloita pinoaminen ({} osakuvaa, {}x Drizzle)", count, scale)
+            } else {
+                format!("🚀 Aloita pinoaminen ({} osakuvaa)", count)
+            };
             let btn = egui::Button::new(
                 RichText::new(btn_text)
                     .color(if can_stack { Color32::from_rgb(0, 255, 180) } else { Color32::GRAY })
@@ -3778,6 +3826,30 @@ mod tests {
         assert_eq!(master.metadata.file_name, "Master_Stack_2_frames.fits");
         assert_eq!(master.width, 1280);
         assert_eq!(master.height, 800);
+        assert_eq!(master.channels, 3);
+    }
+
+    #[test]
+    fn test_image_studio_drizzle_stacking() {
+        let mut studio = ImageStudio::default();
+        let img1 = generate_demo_nebula();
+        let mut img2 = generate_demo_nebula();
+        img2.metadata.file_name = "Sub_02.fits".to_string();
+
+        studio.add_images(vec![img1, img2]);
+        studio.stacking_config.align_stars = false;
+        studio.stacking_config.auto_crop_borders = false;
+        studio.stacking_config.drizzle_scale = 2;
+        studio.run_stacking();
+        assert!(studio.is_stacking);
+
+        let rx = studio.stacking_rx.take().unwrap();
+        let (res, duration) = rx.recv().expect("Worker thread should return result");
+        assert!(duration.as_secs_f32() >= 0.0);
+        let master = res.expect("Stacking should succeed");
+        assert_eq!(master.metadata.file_name, "Master_Stack_2_frames_2xDrizzle.fits");
+        assert_eq!(master.width, 2560);
+        assert_eq!(master.height, 1600);
         assert_eq!(master.channels, 3);
     }
 
