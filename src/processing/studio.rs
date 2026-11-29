@@ -1743,27 +1743,29 @@ impl ImageStudio {
                         self.reset_to_original();
                     }
 
-                    ui.separator();
-
-                    if ui.small_button("Sovita").on_hover_text("Sovita kuva näyttöön").clicked() {
-                        self.viewer.reset_view();
-                    }
-                    if ui.small_button("50%").clicked() {
-                        self.viewer.set_zoom(0.5);
-                    }
-                    if ui.small_button("100%").on_hover_text("Todellinen pikselikoko 1:1").clicked() {
-                        self.viewer.set_1_to_1();
-                    }
-                    if ui.small_button("200%").clicked() {
-                        self.viewer.set_zoom(2.0);
-                    }
-
-                    ui.label("Zoom:");
-                    ui.add(egui::Slider::new(&mut self.viewer.zoom, 0.05..=10.0).logarithmic(true).show_value(true));
-
+                    // Status Pill (Right-aligned, safely truncated, no collision)
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if let Some((msg, color)) = &self.status {
-                            ui.label(RichText::new(msg).color(*color).strong());
+                            let avail = ui.available_width().max(0.0);
+                            if avail > 60.0 {
+                                egui::Frame::NONE
+                                    .fill(Color32::from_rgba_unmultiplied(16, 22, 34, 230))
+                                    .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 130)))
+                                    .corner_radius(6.0)
+                                    .inner_margin(egui::Margin::symmetric(10, 4))
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(msg)
+                                                    .color(*color)
+                                                    .strong()
+                                                    .size(12.5)
+                                            )
+                                            .truncate()
+                                        )
+                                        .on_hover_text(msg);
+                                    });
+                            }
                         }
                     });
                 });
@@ -1869,6 +1871,49 @@ impl ImageStudio {
                                     });
                             });
                     }
+                }
+
+                // Floating Zoom Controls bar at bottom-right of canvas
+                if self.active_image().is_some() {
+                    egui::Area::new(egui::Id::new("canvas_zoom_pill"))
+                        .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -16.0))
+                        .show(ui.ctx(), |ui| {
+                            egui::Frame::NONE
+                                .fill(Color32::from_rgba_unmultiplied(10, 14, 22, 230))
+                                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(32, 45, 68)))
+                                .corner_radius(6.0)
+                                .inner_margin(egui::Margin::symmetric(10, 5))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        if ui.small_button("🔍 Sovita").on_hover_text("Sovita kuva näyttöön").clicked() {
+                                            self.viewer.reset_view();
+                                        }
+                                        if ui.small_button("1:1").on_hover_text("Todellinen pikselikoko (100%)").clicked() {
+                                            self.viewer.set_1_to_1();
+                                        }
+                                        if ui.small_button("50%").clicked() {
+                                            self.viewer.set_zoom(0.5);
+                                        }
+                                        if ui.small_button("200%").clicked() {
+                                            self.viewer.set_zoom(2.0);
+                                        }
+                                        ui.separator();
+                                        if ui.small_button("−").on_hover_text("Loitonna kuvaa").clicked() {
+                                            self.viewer.set_zoom((self.viewer.zoom * 0.8).clamp(0.02, 50.0));
+                                        }
+                                        ui.label(
+                                            RichText::new(format!("{:.0}%", self.viewer.zoom * 100.0))
+                                                .monospace()
+                                                .strong()
+                                                .color(Color32::from_rgb(0, 240, 255))
+                                                .size(12.0),
+                                        );
+                                        if ui.small_button("+").on_hover_text("Lähennä kuvaa").clicked() {
+                                            self.viewer.set_zoom((self.viewer.zoom * 1.25).clamp(0.02, 50.0));
+                                        }
+                                    });
+                                });
+                        });
                 }
             });
     }

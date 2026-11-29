@@ -295,6 +295,14 @@ impl PhotonForgeV2App {
 
     fn ui_status_bar(&mut self, ui: &mut Ui, telem: &TelescopeTelemetry) {
         ui.horizontal(|ui| {
+            if self.active_tab == ActiveTab::Processing {
+                if let Some((msg, color)) = &self.studio.status {
+                    ui.label(RichText::new("🎨 Studio:").strong().color(Color32::from_rgb(0, 230, 255)));
+                    ui.label(RichText::new(msg).strong().color(*color));
+                    ui.separator();
+                }
+            }
+
             ui.label(RichText::new("🔭 Kaukoputki:").strong().color(Color32::from_rgb(80, 210, 255)));
 
             ui.label(
