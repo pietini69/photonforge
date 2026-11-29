@@ -1848,7 +1848,7 @@ impl ImageStudio {
                     CropAction::None => {}
                 }
 
-                // Pixel Probe floating bar at bottom of canvas
+                // Pixel Probe floating bar at bottom of central canvas
                 if let Some((px, py, vals)) = probe {
                     let probe_txt = if vals.len() >= 3 {
                         format!("📍 X: {}, Y: {} | R: {:.3}, G: {:.3}, B: {:.3} | ADU: {:.0}", px, py, vals[0], vals[1], vals[2], vals[0] * 65535.0)
@@ -1859,8 +1859,9 @@ impl ImageStudio {
                     };
 
                     if !probe_txt.is_empty() {
+                        let probe_pos = egui::pos2(ui.max_rect().min.x + 16.0, ui.max_rect().max.y - 48.0);
                         egui::Area::new(egui::Id::new("probe_area"))
-                            .anchor(egui::Align2::LEFT_BOTTOM, Vec2::new(16.0, -16.0))
+                            .fixed_pos(probe_pos)
                             .show(ui.ctx(), |ui| {
                                 egui::Frame::NONE
                                     .fill(Color32::from_rgba_unmultiplied(10, 14, 22, 230))
@@ -1873,10 +1874,11 @@ impl ImageStudio {
                     }
                 }
 
-                // Floating Zoom Controls bar at bottom-right of canvas
+                // Floating Zoom Controls bar at bottom-right of central canvas
                 if self.active_image().is_some() {
+                    let zoom_pos = egui::pos2(ui.max_rect().max.x - 275.0, ui.max_rect().max.y - 48.0);
                     egui::Area::new(egui::Id::new("canvas_zoom_pill"))
-                        .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -16.0))
+                        .fixed_pos(zoom_pos)
                         .show(ui.ctx(), |ui| {
                             egui::Frame::NONE
                                 .fill(Color32::from_rgba_unmultiplied(10, 14, 22, 230))
