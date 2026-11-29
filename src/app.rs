@@ -53,15 +53,25 @@ impl Default for PhotonForgeV2App {
 
         let ip_init = cfg.last_ip.clone();
         let args: Vec<String> = std::env::args().collect();
-        let initial_tab = if args.iter().any(|a| a == "--studio" || a == "studio" || a == "--stacking" || a == "stacking") {
+        let initial_tab = if args.iter().any(|a| a == "--studio" || a == "studio" || a == "--stacking" || a == "stacking" || a == "--demo-stacking") {
             ActiveTab::Processing
         } else {
             ActiveTab::StarMap
         };
 
         let mut studio = ImageStudio::default();
-        if args.iter().any(|a| a == "--stacking" || a == "stacking") {
+        if args.iter().any(|a| a == "--stacking" || a == "stacking" || a == "--demo-stacking") {
             studio.active_tool = StudioTool::Stacking;
+        }
+        if args.iter().any(|a| a == "--demo-stacking") {
+            let mut f1 = crate::processing::studio::generate_demo_nebula();
+            f1.metadata.file_name = "Sub_001_Light.fits".to_string();
+            let mut f2 = crate::processing::studio::generate_demo_nebula();
+            f2.metadata.file_name = "Sub_002_Light.fits".to_string();
+            let mut f3 = crate::processing::studio::generate_demo_nebula();
+            f3.metadata.file_name = "Sub_003_Light.fits".to_string();
+            studio.add_images(vec![f1, f2, f3]);
+            studio.stacking_config.drizzle_scale = 2; // Default to 2x Drizzle preview in demo mode
         }
 
         Self {

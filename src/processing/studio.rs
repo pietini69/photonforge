@@ -3657,7 +3657,7 @@ fn is_supported_image(path: &Path) -> bool {
 }
 
 /// Generates a realistic synthetic deep-sky nebula with stars for instant testing
-fn generate_demo_nebula() -> AstroImage {
+pub(crate) fn generate_demo_nebula() -> AstroImage {
     let width = 1280;
     let height = 800;
     let mut data = vec![0.0f32; width * height * 3];
