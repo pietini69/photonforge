@@ -35,12 +35,12 @@ impl DsoType {
             DsoType::Galaxy => "🌀",
             DsoType::EmissionNebula => "🔴",
             DsoType::ReflectionNebula => "🔵",
-            DsoType::PlanetaryNebula => "🟢",
+            DsoType::PlanetaryNebula => "●",
             DsoType::OpenCluster => "✨",
             DsoType::GlobularCluster => "⚪",
             DsoType::SupernovaRemnant => "💥",
             DsoType::Star => "⭐",
-            DsoType::Planet => "🪐",
+            DsoType::Planet => "☉",
         }
     }
 

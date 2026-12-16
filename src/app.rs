@@ -253,7 +253,7 @@ impl PhotonForgeV2App {
             render_tab(ui, "🌌 Tähtikartta", ActiveTab::StarMap, None);
 
             let scope_badge = if telem.connected {
-                Some("🟢".to_string())
+                Some("●".to_string())
             } else if telem.is_simulation {
                 Some("⚪ Sim".to_string())
             } else {
@@ -373,7 +373,7 @@ impl PhotonForgeV2App {
             ui.separator();
 
             ui.label(
-                RichText::new(format!("🌡️ {:.1}°C", telem.temp_c))
+                RichText::new(format!("❄ {:.1}°C", telem.temp_c))
                     .strong()
                     .color(Color32::from_rgb(255, 225, 120)),
             );
@@ -382,7 +382,7 @@ impl PhotonForgeV2App {
 
             if telem.stacked_frames > 0 {
                 ui.label(
-                    RichText::new(format!("🥞 Pinottu: {} ruutua ({}s)", telem.stacked_frames, telem.total_stack_seconds))
+                    RichText::new(format!("📚 Pinottu: {} ruutua ({}s)", telem.stacked_frames, telem.total_stack_seconds))
                         .strong()
                         .color(Color32::from_rgb(255, 140, 200)),
                 );
@@ -391,13 +391,15 @@ impl PhotonForgeV2App {
 
             ui.label(RichText::new(format!("Filtteri: {}", telem.current_filter.display_fi())).color(Color32::from_rgb(180, 225, 255)));
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    RichText::new("Helsinki (60.17° N, 24.94° E)")
-                        .strong()
-                        .color(Color32::from_rgb(170, 205, 240)),
-                );
-            });
+            if ui.available_width() >= 195.0 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new("Helsinki (60.17° N, 24.94° E)")
+                            .strong()
+                            .color(Color32::from_rgb(170, 205, 240)),
+                    );
+                });
+            }
         });
     }
 
@@ -527,7 +529,7 @@ impl PhotonForgeV2App {
 
                             // Simulation checkbox
                             let mut sim = telem.is_simulation;
-                            if ui.checkbox(&mut sim, "🧪 Simulaatio").on_hover_text("Testaa ohjausta ja animaatioita ilman fyysistä laitetta").changed() {
+                            if ui.checkbox(&mut sim, "🔬 Simulaatio").on_hover_text("Testaa ohjausta ja animaatioita ilman fyysistä laitetta").changed() {
                                 self.telescope.set_simulation(sim);
                                 self.telescope_config.is_simulation = sim;
                                 self.telescope_config.save();
@@ -545,7 +547,7 @@ impl PhotonForgeV2App {
                         .inner_margin(egui::Margin::symmetric(16, 14));
 
                     frame.show(ui, |ui| {
-                        ui.heading(RichText::new("🕹️ Manuaalinen Ohjaus (D-Pad)").color(Color32::from_rgb(80, 220, 255)).strong().size(15.0));
+                        ui.heading(RichText::new("🕹 Manuaalinen Ohjaus (D-Pad)").color(Color32::from_rgb(80, 220, 255)).strong().size(15.0));
                         ui.add_space(4.0);
                         ui.separator();
                         ui.add_space(8.0);
@@ -687,7 +689,7 @@ impl PhotonForgeV2App {
                         ui.label(RichText::new("Suodattimen valinta:").strong().color(Color32::WHITE));
                         ui.horizontal(|ui| {
                             let cur_f = telem.current_filter;
-                            if ui.selectable_label(cur_f == FilterChoice::Normal, "☀️ UV/IR Cut").on_hover_text("Laajakaistasuodatin (galaksit ja tähtijoukot)").clicked() {
+                            if ui.selectable_label(cur_f == FilterChoice::Normal, "☀ UV/IR Cut").on_hover_text("Laajakaistasuodatin (galaksit ja tähtijoukot)").clicked() {
                                 self.telescope.set_filter(FilterChoice::Normal);
                             }
                             if ui.selectable_label(cur_f == FilterChoice::LightPollution, "🔴 Dual-Band LP").on_hover_text("Kapeakaistasuodatin Ha + [OIII] (kaasusumut)").clicked() {
@@ -808,7 +810,7 @@ impl PhotonForgeV2App {
                         .inner_margin(egui::Margin::symmetric(16, 14));
 
                     frame.show(ui, |ui| {
-                        ui.heading(RichText::new("⏱️ Autonominen Yösekvensseri").color(Color32::from_rgb(80, 220, 255)).strong().size(15.0));
+                        ui.heading(RichText::new("⏱ Autonominen Yösekvensseri").color(Color32::from_rgb(80, 220, 255)).strong().size(15.0));
                         ui.add_space(4.0);
                         ui.separator();
                         ui.add_space(8.0);
@@ -850,7 +852,7 @@ impl PhotonForgeV2App {
                         if is_stacking {
                             ui.add_space(10.0);
                             ui.label(
-                                RichText::new(format!("🥞 Valotetaan: {} ruutua pinottu ({:.1} min)", telem.stacked_frames, telem.total_stack_seconds as f32 / 60.0))
+                                RichText::new(format!("📚 Valotetaan: {} ruutua pinottu ({:.1} min)", telem.stacked_frames, telem.total_stack_seconds as f32 / 60.0))
                                     .color(Color32::from_rgb(255, 140, 200))
                                     .strong(),
                             );

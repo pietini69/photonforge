@@ -11,6 +11,10 @@ use crate::core::loader::ImageLoader;
 use crate::processing::background::{BackgroundExtractor, ExtractionMode};
 use crate::processing::canvas::{CropAction, CropAspectRatio, ImageViewer, ManualCropState};
 use crate::processing::channel_combination::{ChannelCombiner, ChannelCombinerConfig};
+use crate::processing::cosmic_clarity::{
+    CcDenoiseMode, CcSharpenMode, CosmicClarityEngine, CosmicClarityProgress,
+    CosmicClarityResult, CosmicClarityTask, CosmicClarityTools,
+};
 use crate::processing::curves::{CurvesChannel, CurvesSet, SplineCurve};
 use crate::processing::debayer::{BayerPattern, Debayer};
 use crate::processing::histogram::HistogramProcessor;
@@ -28,15 +32,16 @@ use crate::telescope::coordinates::{format_dec, format_ra};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StudioTool {
-    Stacking,       // 🥞 Pinoa & Mosaiikit
-    SyQon,          // 🤖 SyQon Neural AI
+    Stacking,       // 📚 Pinoa & Mosaiikit
+    SyQon,          // 🔬 SyQon Neural AI
+    CosmicClarity,  // 💫 Seti Astro Cosmic Clarity AI (External CLI)
     Stars,          // 🌟 Tähdet & Yhdistys (Star Recombination, Star Reduction, Sharpening)
     Colors,         // 🌈 Värit & Kanavat (Channel Combination, PCC/SPCC, Dual-Band, WB, Sat, Debayer)
     Stretch,        // ✨ Venytys & Käyrät (Auto-STF, Curves, Arcsinh, GHS)
-    Background,     // 🪄 Tausta (ABE)
-    Geometry,       // ✂️ Rajaus & Kierto (Crop, Rotate 90/180/vapaa, Flip)
-    PlateSolve,     // 🧭 Astrometria & WCS (Plate Solve, Annotation Overlay)
-    Metadata,       // ℹ️ Info & Otsikot
+    Background,     // ☀ Tausta (ABE)
+    Geometry,       // ✂ Rajaus & Kierto (Crop, Rotate 90/180/vapaa, Flip)
+    PlateSolve,     // 📐 Astrometria & WCS (Plate Solve, Annotation Overlay)
+    Metadata,       // ℹ Info & Otsikot
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,6 +174,28 @@ pub struct ImageStudio {
 
     pub syqon_gradient_save: bool,
 
+    // Seti Astro Cosmic Clarity AI (External CLI Bridge)
+    pub cc_tools: CosmicClarityTools,
+    pub cc_custom_dir: Option<PathBuf>,
+    pub is_cc_running: bool,
+    pub cc_progress: Arc<Mutex<Option<CosmicClarityProgress>>>,
+    pub cc_cancel: Arc<AtomicBool>,
+    pub cc_rx: Option<std::sync::mpsc::Receiver<Result<CosmicClarityResult, String>>>,
+    pub cc_use_gpu: bool,
+
+    pub cc_sharpen_mode: CcSharpenMode,
+    pub cc_stellar_amount: f32,
+    pub cc_nonstellar_amount: f32,
+    pub cc_nonstellar_strength: f32,
+    pub cc_auto_psf: bool,
+    pub cc_separate_channels: bool,
+
+    pub cc_denoise_mode: CcDenoiseMode,
+    pub cc_denoise_strength: f32,
+    pub cc_color_denoise_strength: f32,
+
+    pub cc_superres_scale: u32,
+
     // Async image loading
     pub is_loading_files: bool,
     pub load_progress: Arc<Mutex<Option<LoadProgress>>>,
@@ -190,6 +217,7 @@ impl Default for ImageStudio {
     fn default() -> Self {
         let syqon_cli_available = SyQonEngine::is_available();
         let syqon_cli_version = SyQonEngine::get_version();
+        let cc_tools = CosmicClarityEngine::discover(None);
         let sky_catalog = load_sky_catalog();
 
         Self {
@@ -295,6 +323,27 @@ impl Default for ImageStudio {
             syqon_prism_application: 0.75,
 
             syqon_gradient_save: false,
+
+            cc_tools,
+            cc_custom_dir: None,
+            is_cc_running: false,
+            cc_progress: Arc::new(Mutex::new(None)),
+            cc_cancel: Arc::new(AtomicBool::new(false)),
+            cc_rx: None,
+            cc_use_gpu: true,
+
+            cc_sharpen_mode: CcSharpenMode::Both,
+            cc_stellar_amount: 0.5,
+            cc_nonstellar_amount: 0.5,
+            cc_nonstellar_strength: 3.0,
+            cc_auto_psf: true,
+            cc_separate_channels: false,
+
+            cc_denoise_mode: CcDenoiseMode::Luminance,
+            cc_denoise_strength: 0.5,
+            cc_color_denoise_strength: 0.5,
+
+            cc_superres_scale: 2,
 
             is_loading_files: false,
             load_progress: Arc::new(Mutex::new(None)),
@@ -641,7 +690,7 @@ impl ImageStudio {
                     self.stf = StfParameters::compute_auto(img_ref, false);
                 }
                 self.image_id = self.image_id.wrapping_add(1);
-                self.status = Some(("🪄 Taustakohina ja valosaaste poistettu (ABE).".to_string(), Color32::from_rgb(0, 240, 180)));
+                self.status = Some(("☀ Taustakohina ja valosaaste poistettu (ABE).".to_string(), Color32::from_rgb(0, 240, 180)));
             }
             Err(e) => {
                 self.status = Some((format!("❌ Taustan poistovirhe: {}", e), Color32::from_rgb(255, 90, 90)));
@@ -707,7 +756,7 @@ impl ImageStudio {
             Ok(processed) => {
                 self.replace_active_image(processed);
                 self.image_id = self.image_id.wrapping_add(1);
-                self.status = Some(("🟢 SCNR vihreän kohinan poisto suoritettu.".to_string(), Color32::from_rgb(0, 240, 180)));
+                self.status = Some(("● SCNR vihreän kohinan poisto suoritettu.".to_string(), Color32::from_rgb(0, 240, 180)));
             }
             Err(e) => {
                 self.status = Some((format!("❌ SCNR virhe: {}", e), Color32::from_rgb(255, 90, 90)));
@@ -789,7 +838,7 @@ impl ImageStudio {
                 if let Some(i) = self.active_image() {
                     self.stf = StfParameters::compute_auto(i, false);
                 }
-                self.status = Some((format!("⚖️ Valkotasapaino säädetty (R:{:.2}, G:{:.2}, B:{:.2}).", self.wb_r, self.wb_g, self.wb_b), Color32::from_rgb(0, 240, 180)));
+                self.status = Some((format!("⚖ Valkotasapaino säädetty (R:{:.2}, G:{:.2}, B:{:.2}).", self.wb_r, self.wb_g, self.wb_b), Color32::from_rgb(0, 240, 180)));
             }
             Err(e) => {
                 self.status = Some((format!("❌ Valkotasapainovirhe: {}", e), Color32::from_rgb(255, 90, 90)));
@@ -872,7 +921,7 @@ impl ImageStudio {
                 if let Some(i) = self.active_image() {
                     self.stf = StfParameters::compute_auto(i, false);
                 }
-                self.status = Some((format!("🟣 Bayer-purku suoritettu (kuvio: {}).", self.selected_bayer_pattern.to_str()), Color32::from_rgb(0, 240, 180)));
+                self.status = Some((format!("● Bayer-purku suoritettu (kuvio: {}).", self.selected_bayer_pattern.to_str()), Color32::from_rgb(0, 240, 180)));
             }
             Err(e) => {
                 self.status = Some((format!("❌ Debayer-virhe: {}", e), Color32::from_rgb(255, 90, 90)));
@@ -1079,6 +1128,62 @@ impl ImageStudio {
         });
     }
 
+    pub fn start_cosmic_clarity_task(&mut self, task: CosmicClarityTask) {
+        let active = match self.active_image() {
+            Some(img) => img.clone(),
+            None => {
+                self.status = Some((
+                    "Ei valittua kuvaa Cosmic Clarity AI -käsittelylle.".to_string(),
+                    Color32::from_rgb(255, 180, 80),
+                ));
+                return;
+            }
+        };
+
+        if self.is_cc_running || self.is_syqon_running {
+            return;
+        }
+
+        if !self.cc_tools.any_available() {
+            self.status = Some((
+                "Cosmic Clarity Suitea ei löytynyt. Valitse asennuskansio ensin.".to_string(),
+                Color32::from_rgb(255, 160, 80),
+            ));
+            return;
+        }
+
+        self.cc_cancel.store(false, Ordering::SeqCst);
+        let progress_arc = Arc::clone(&self.cc_progress);
+        *progress_arc.lock().unwrap() = Some(CosmicClarityProgress {
+            stage: "Cosmic Clarity AI".to_string(),
+            detail: "Käynnistetään Seti Astro Cosmic Clarity...".to_string(),
+            fraction: 0.04,
+        });
+
+        let cancel_token = Arc::clone(&self.cc_cancel);
+        let tools = self.cc_tools.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.cc_rx = Some(rx);
+        self.is_cc_running = true;
+
+        let on_progress = Arc::new(move |p: CosmicClarityProgress| {
+            if let Ok(mut lock) = progress_arc.lock() {
+                *lock = Some(p);
+            }
+        });
+
+        std::thread::spawn(move || {
+            let res = CosmicClarityEngine::run(
+                &active,
+                &task,
+                &tools,
+                Some(on_progress),
+                cancel_token,
+            );
+            let _ = tx.send(res);
+        });
+    }
+
     pub fn rotate_active_90_cw(&mut self) {
         let Some(img) = self.active_image().cloned() else { return };
         self.push_undo("Pyöritys 90° CW");
@@ -1146,7 +1251,7 @@ impl ImageStudio {
                 self.push_undo("Automaattinen rajaus (Auto-Crop)");
                 self.replace_active_image(cropped);
                 self.viewer.reset_view();
-                self.status = Some(("✂️ Mustat reunat rajattu automaattisesti.".to_string(), Color32::from_rgb(0, 240, 180)));
+                self.status = Some(("✂ Mustat reunat rajattu automaattisesti.".to_string(), Color32::from_rgb(0, 240, 180)));
             }
             Err(e) => {
                 self.status = Some((format!("❌ Auto-crop virhe: {}", e), Color32::from_rgb(255, 90, 90)));
@@ -1172,7 +1277,7 @@ impl ImageStudio {
         let (fov_w, fov_h) = sol.fov_deg();
         self.status = Some((
             format!(
-                "🧭 Plate Solve valmis: {} {} | FOV {:.2}°×{:.2}° | {} tähteä, {} DSO-kohdetta ({})",
+                "📐 Plate Solve valmis: {} {} | FOV {:.2}°×{:.2}° | {} tähteä, {} DSO-kohdetta ({})",
                 format_ra(sol.center_ra_hours),
                 format_dec(sol.center_dec_deg),
                 fov_w,
@@ -1515,6 +1620,41 @@ impl ImageStudio {
             }
         }
 
+        // Poll background Cosmic Clarity AI completion
+        if self.is_cc_running {
+            ui.ctx().request_repaint();
+            if let Some(rx) = &self.cc_rx {
+                if let Ok(result) = rx.try_recv() {
+                    self.is_cc_running = false;
+                    self.cc_rx = None;
+                    if let Ok(mut lock) = self.cc_progress.lock() {
+                        *lock = None;
+                    }
+                    match result {
+                        Ok(cc_res) => {
+                            self.push_undo(&cc_res.description);
+                            let desc = cc_res.description.clone();
+                            self.images.push(Arc::new(cc_res.primary));
+                            self.active_image_index = self.images.len() - 1;
+                            if let Some(sec) = cc_res.secondary {
+                                self.images.push(Arc::new(sec));
+                            }
+                            self.image_id = self.image_id.wrapping_add(1);
+                            if let Some(img_arc) = self.images.get(self.active_image_index).cloned() {
+                                self.original_image = Some((*img_arc).clone());
+                                self.stf = StfParameters::compute_auto(&img_arc, false);
+                            }
+                            self.viewer.reset_view();
+                            self.status = Some((format!("💫 {}", desc), Color32::from_rgb(0, 255, 190)));
+                        }
+                        Err(e) => {
+                            self.status = Some((format!("❌ Cosmic Clarity -virhe: {}", e), Color32::from_rgb(255, 90, 90)));
+                        }
+                    }
+                }
+            }
+        }
+
         // Poll background Astrometry.net online plate solving
         if self.is_wcs_online_solving {
             ui.ctx().request_repaint();
@@ -1529,7 +1669,7 @@ impl ImageStudio {
                             let (fov_w, fov_h) = sol.fov_deg();
                             self.status = Some((
                                 format!(
-                                    "🧭 Astrometry.net Plate Solve valmis: FOV {:.2}°×{:.2}° | {} tähteä, {} DSO-kohdetta ({})",
+                                    "📐 Astrometry.net Plate Solve valmis: FOV {:.2}°×{:.2}° | {} tähteä, {} DSO-kohdetta ({})",
                                     fov_w, fov_h, sol.detected_stars.len(), sol.matched_objects.len(), sol.solver_source
                                 ),
                                 Color32::from_rgb(0, 240, 255),
@@ -1548,7 +1688,7 @@ impl ImageStudio {
         // Astrometry.net API Settings Dialog
         if self.show_astrometry_dialog {
             let mut open = self.show_astrometry_dialog;
-            egui::Window::new("⚙️ Astrometry.net API-asetukset")
+            egui::Window::new("⚙ Astrometry.net API-asetukset")
                 .open(&mut open)
                 .resizable(false)
                 .show(ui.ctx(), |ui| {
@@ -1641,7 +1781,7 @@ impl ImageStudio {
 
                 // 2. Open Stacking Files
                 let btn_stack = egui::Button::new(
-                    RichText::new("🥞 Monikuva-pinoaminen (Tuo osakuvat listaan)")
+                    RichText::new("📚 Monikuva-pinoaminen (Tuo osakuvat listaan)")
                         .color(Color32::WHITE)
                         .strong()
                         .size(15.0),
@@ -1714,9 +1854,9 @@ impl ImageStudio {
                     // Before/After comparison toggle
                     if self.original_image.is_some() {
                         let compare_text = if self.show_original_preview {
-                            "👁️ Näytä käsitelty"
+                            "👁 Näytä käsitelty"
                         } else {
-                            "👁️ Vertaa alkuperäiseen"
+                            "👁 Vertaa alkuperäiseen"
                         };
                         let compare_color = if self.show_original_preview {
                             Color32::from_rgb(255, 215, 80)
@@ -1823,7 +1963,7 @@ impl ImageStudio {
                     ui.painter().text(
                         egui::pos2(ui.available_rect_before_wrap().left() + 15.0, ui.available_rect_before_wrap().top() + 15.0),
                         egui::Align2::LEFT_TOP,
-                        "👁️ ESITETÄÄN ALKUPERÄISTÄ KUVAA (RAAKA)",
+                        "👁 ESITETÄÄN ALKUPERÄISTÄ KUVAA (RAAKA)",
                         egui::FontId::proportional(14.0),
                         Color32::from_rgb(255, 215, 80),
                     );
@@ -1839,7 +1979,7 @@ impl ImageStudio {
                                     self.replace_active_image(cropped);
                                     self.crop_state.is_active = false;
                                     self.viewer.reset_view();
-                                    self.status = Some((format!("✂️ Rajattu kokoon {} × {} px", px_w, px_h), Color32::from_rgb(0, 240, 180)));
+                                    self.status = Some((format!("✂ Rajattu kokoon {} × {} px", px_w, px_h), Color32::from_rgb(0, 240, 180)));
                                 }
                             }
                         }
@@ -1935,7 +2075,7 @@ impl ImageStudio {
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .add_enabled(!self.images.is_empty() && !self.is_loading_files && !self.is_stacking && !self.is_syqon_running, egui::Button::new("🗑").small())
+                    .add_enabled(!self.images.is_empty() && !self.is_loading_files && !self.is_stacking && !self.is_syqon_running && !self.is_cc_running, egui::Button::new("🗑").small())
                     .on_hover_text("Tyhjennä kaikki kuvat työtilasta")
                     .clicked()
                 {
@@ -2039,6 +2179,35 @@ impl ImageStudio {
             ui.add_space(6.0);
         }
 
+        // If Cosmic Clarity AI running in background
+        if self.is_cc_running {
+            let frame = egui::Frame::NONE
+                .fill(Color32::from_rgb(24, 24, 52))
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(170, 140, 255)))
+                .corner_radius(6.0)
+                .inner_margin(egui::Margin::symmetric(8, 6));
+
+            frame.show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new("Cosmic Clarity AI käynnissä...").color(Color32::from_rgb(190, 165, 255)).strong());
+                });
+                if let Ok(lock) = self.cc_progress.lock() {
+                    if let Some(p) = lock.as_ref() {
+                        ui.label(RichText::new(&p.stage).small().color(Color32::from_rgb(225, 215, 255)));
+                        if !p.detail.is_empty() {
+                            ui.label(RichText::new(&p.detail).small().color(Color32::from_rgb(165, 185, 220)));
+                        }
+                        ui.add(egui::ProgressBar::new(p.fraction).show_percentage().animate(true));
+                    }
+                }
+                if ui.small_button(RichText::new("⛔ Peruuta").color(Color32::from_rgb(255, 100, 100))).clicked() {
+                    self.cc_cancel.store(true, Ordering::SeqCst);
+                }
+            });
+            ui.add_space(6.0);
+        }
+
         // List of images
         let mut to_remove: Option<usize> = None;
         let mut to_select: Option<usize> = None;
@@ -2119,7 +2288,7 @@ impl ImageStudio {
         if self.images.len() >= 2 && !self.is_stacking {
             ui.add_space(6.0);
             let btn = egui::Button::new(
-                RichText::new(format!("🥞 Siirry pinoamiseen ({} kpl)", self.images.len()))
+                RichText::new(format!("📚 Siirry pinoamiseen ({} kpl)", self.images.len()))
                     .color(Color32::from_rgb(0, 255, 180))
                     .strong()
                     .size(12.0),
@@ -2133,7 +2302,7 @@ impl ImageStudio {
     }
 
     fn ui_tool_panel(&mut self, ui: &mut Ui) {
-        ui.heading(RichText::new("🛠️ Käsittelytyökalut").color(Color32::from_rgb(0, 230, 255)).strong().size(17.0));
+        ui.heading(RichText::new("🛠 Käsittelytyökalut").color(Color32::from_rgb(0, 230, 255)).strong().size(17.0));
         ui.add_space(4.0);
 
         // Tool Selector Tabs
@@ -2148,15 +2317,16 @@ impl ImageStudio {
                 }
             };
 
-            tab_btn(ui, "🥞 Pinoa", StudioTool::Stacking);
-            tab_btn(ui, "🤖 SyQon AI", StudioTool::SyQon);
+            tab_btn(ui, "📚 Pinoa", StudioTool::Stacking);
+            tab_btn(ui, "🔬 SyQon AI", StudioTool::SyQon);
+            tab_btn(ui, "💫 Cosmic Clarity", StudioTool::CosmicClarity);
             tab_btn(ui, "🌟 Tähdet", StudioTool::Stars);
             tab_btn(ui, "🌈 Värit", StudioTool::Colors);
             tab_btn(ui, "✨ Venytys", StudioTool::Stretch);
-            tab_btn(ui, "🪄 Tausta", StudioTool::Background);
-            tab_btn(ui, "✂️ Geometria", StudioTool::Geometry);
-            tab_btn(ui, "🧭 Astrometria", StudioTool::PlateSolve);
-            tab_btn(ui, "ℹ️ Info", StudioTool::Metadata);
+            tab_btn(ui, "☀ Tausta", StudioTool::Background);
+            tab_btn(ui, "✂ Geometria", StudioTool::Geometry);
+            tab_btn(ui, "📐 Astrometria", StudioTool::PlateSolve);
+            tab_btn(ui, "ℹ Info", StudioTool::Metadata);
         });
 
         ui.add_space(6.0);
@@ -2166,6 +2336,7 @@ impl ImageStudio {
         egui::ScrollArea::vertical().show(ui, |ui| match self.active_tool {
             StudioTool::Stacking => self.ui_tool_stacking(ui),
             StudioTool::SyQon => self.ui_tool_syqon(ui),
+            StudioTool::CosmicClarity => self.ui_tool_cosmic_clarity(ui),
             StudioTool::Stars => self.ui_tool_stars(ui),
             StudioTool::Colors => self.ui_tool_colors(ui),
             StudioTool::Stretch => self.ui_tool_stretch(ui),
@@ -2179,7 +2350,7 @@ impl ImageStudio {
     fn ui_tool_stacking(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.stacking_subtab, StackingSubTab::Standard, "🌌 Pinoaminen");
-            ui.selectable_value(&mut self.stacking_subtab, StackingSubTab::Mosaic, "🧩 Mosaiikit");
+            ui.selectable_value(&mut self.stacking_subtab, StackingSubTab::Mosaic, "🖼 Mosaiikit");
         });
         ui.separator();
         ui.add_space(6.0);
@@ -2191,7 +2362,7 @@ impl ImageStudio {
     }
 
     fn ui_stacking_subtab_standard(&mut self, ui: &mut Ui) {
-        ui.heading(RichText::new("🥞 Monikuva-pinoaminen (Stacking)").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
+        ui.heading(RichText::new("📚 Monikuva-pinoaminen (Stacking)").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
         ui.label(RichText::new("Yhdistää osakuvat master-kuvaksi. Kohina vaimenee ja heikot sumut ja yksityiskohdat nousevat esille.").small().color(Color32::from_rgb(180, 205, 235)));
         ui.add_space(8.0);
 
@@ -2202,7 +2373,7 @@ impl ImageStudio {
 
             if count < 2 {
                 ui.add_space(4.0);
-                ui.label(RichText::new("⚠️ Pinoamiseen tarvitaan vähintään 2 osakuvaa.").color(Color32::from_rgb(255, 200, 100)));
+                ui.label(RichText::new("⚠ Pinoamiseen tarvitaan vähintään 2 osakuvaa.").color(Color32::from_rgb(255, 200, 100)));
                 ui.add_space(6.0);
                 if ui.add(egui::Button::new(RichText::new("➕ Lisää osakuvia (FITS/XISF/TIFF)").color(Color32::WHITE).strong())).clicked() {
                     self.open_files_dialog();
@@ -2272,7 +2443,7 @@ impl ImageStudio {
         ui.add_space(8.0);
         ui.group(|ui| {
             ui.set_max_width(ui.available_width());
-            ui.strong("⚙️ Kohdistus & Asetukset:");
+            ui.strong("⚙ Kohdistus & Asetukset:");
             ui.add_space(4.0);
 
             ui.checkbox(&mut self.stacking_config.align_stars, "✨ Tähtien automaattinen kohdistus");
@@ -2283,7 +2454,7 @@ impl ImageStudio {
             ui.label(RichText::new("Tasaa taivaan valoisuuden eri osakuvissa.").small().color(Color32::from_rgb(140, 170, 205)));
 
             ui.add_space(2.0);
-            ui.checkbox(&mut self.stacking_config.auto_crop_borders, "✂️ Automaattinen reunojen rajaus");
+            ui.checkbox(&mut self.stacking_config.auto_crop_borders, "✂ Automaattinen reunojen rajaus");
             ui.label(RichText::new("Leikkaa automaattisesti pois reunat, joilla ei ole täyttä peittoa.").small().color(Color32::from_rgb(140, 170, 205)));
 
             ui.add_space(2.0);
@@ -2396,7 +2567,7 @@ impl ImageStudio {
     }
 
     fn ui_stacking_subtab_mosaic(&mut self, ui: &mut Ui) {
-        ui.heading(RichText::new("🧩 Mosaiikkien yhdistäminen").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
+        ui.heading(RichText::new("🖼 Mosaiikkien yhdistäminen").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
         ui.label(RichText::new("Yhdistää eri taivaanaloihin osoittavat paneelit laajaksi yhdistelmäkuvaksi tähtikohdistuksen ja saumahäivytyksen avulla.").small().color(Color32::from_rgb(180, 205, 235)));
         ui.add_space(8.0);
 
@@ -2415,7 +2586,7 @@ impl ImageStudio {
         ui.add_space(8.0);
         ui.group(|ui| {
             ui.set_max_width(ui.available_width());
-            ui.strong("⚙️ Yhdistämisasetukset:");
+            ui.strong("⚙ Yhdistämisasetukset:");
             ui.add_space(4.0);
 
             ui.add(egui::Slider::new(&mut self.mosaic_config.feather_radius_px, 10.0..=120.0).prefix("Sauman häivytys: ").suffix(" px"));
@@ -2426,13 +2597,13 @@ impl ImageStudio {
             ui.label(RichText::new("Tasaa valoisuuserot eri paneelien välillä.").small().color(Color32::from_rgb(140, 170, 200)));
 
             ui.add_space(4.0);
-            ui.checkbox(&mut self.mosaic_config.auto_crop, "✂️ Automaattinen rajaus");
+            ui.checkbox(&mut self.mosaic_config.auto_crop, "✂ Automaattinen rajaus");
         });
 
         ui.add_space(14.0);
         let can_mosaic = self.images.len() >= 2 && !self.is_stacking;
         let btn = egui::Button::new(
-            RichText::new(format!("🧩 Yhdistä mosaiikkiruudut ({} paneelia)", self.images.len()))
+            RichText::new(format!("🖼 Yhdistä mosaiikkiruudut ({} paneelia)", self.images.len()))
                 .color(if can_mosaic { Color32::from_rgb(0, 255, 180) } else { Color32::GRAY })
                 .strong()
                 .size(15.0),
@@ -2446,7 +2617,7 @@ impl ImageStudio {
 
     fn ui_tool_syqon(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.heading(RichText::new("🤖 SyQon Neural AI Suite").color(Color32::from_rgb(120, 230, 255)).strong().size(16.0));
+            ui.heading(RichText::new("🔬 SyQon Neural AI Suite").color(Color32::from_rgb(120, 230, 255)).strong().size(16.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.syqon_cli_available {
                     let ver = self.syqon_cli_version.as_deref().unwrap_or("v1.0");
@@ -2479,7 +2650,7 @@ impl ImageStudio {
                     }
                 });
                 ui.add_space(2.0);
-                ui.checkbox(&mut self.syqon_simulate, "🧪 Testaa simulaatiotilassa (ilman ulkoista binääriä)");
+                ui.checkbox(&mut self.syqon_simulate, "🔬 Testaa simulaatiotilassa (ilman ulkoista binääriä)");
             });
             ui.add_space(8.0);
         }
@@ -2605,6 +2776,270 @@ impl ImageStudio {
                 self.start_syqon_task(task);
             }
         });
+    }
+
+    fn ui_tool_cosmic_clarity(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.heading(
+                RichText::new("💫 Cosmic Clarity AI")
+                    .color(Color32::from_rgb(185, 155, 255))
+                    .strong()
+                    .size(16.0),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let count = self.cc_tools.tool_count();
+                if count > 0 {
+                    ui.label(
+                        RichText::new(format!("● {}/5 työkalua", count))
+                            .color(Color32::from_rgb(80, 255, 140))
+                            .small()
+                            .strong(),
+                    )
+                    .on_hover_text("Käyttäjän asentama Seti Astro Cosmic Clarity Suite havaittu.");
+                } else {
+                    ui.label(
+                        RichText::new("○ Ei asennettu")
+                            .color(Color32::from_rgb(255, 160, 100))
+                            .small(),
+                    );
+                }
+            });
+        });
+
+        ui.label(
+            RichText::new(
+                "Ulkoinen CLI-silta käyttäjän asentamaan Seti Astro Cosmic Clarity -pakettiin (terävöitys, kohinanpoisto, super-resoluutio, DarkStar & satelliitit).",
+            )
+            .small()
+            .color(Color32::from_rgb(180, 205, 235)),
+        );
+        ui.add_space(6.0);
+
+        // Installation folder & attribution card
+        ui.group(|ui| {
+            ui.set_max_width(ui.available_width());
+            if let Some(dir) = &self.cc_tools.suite_dir {
+                ui.label(
+                    RichText::new(format!("📂 {}", dir.display()))
+                        .small()
+                        .monospace()
+                        .color(Color32::from_rgb(150, 235, 195)),
+                );
+            } else {
+                ui.label(
+                    RichText::new("Kansiota ei löytynyt (/Volumes/Sky/CosmicClaritySuite_applesilicon). Valitse asennuskansio alta.")
+                        .small()
+                        .color(Color32::from_rgb(255, 200, 120)),
+                );
+            }
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("📂 Valitse kansio...").clicked() {
+                    if let Some(dir) = rfd::FileDialog::new()
+                        .set_title("Valitse Seti Astro Cosmic Clarity Suite -kansio")
+                        .pick_folder()
+                    {
+                        self.cc_tools = CosmicClarityEngine::inspect_dir(&dir);
+                        self.cc_custom_dir = Some(dir);
+                        if !self.cc_tools.any_available() {
+                            self.status = Some((
+                                "Valitusta kansiosta ei löytynyt Cosmic Clarity -ohjelmia.".to_string(),
+                                Color32::from_rgb(255, 170, 80),
+                            ));
+                        }
+                    }
+                }
+                if ui.button("🔄 Skannaa").clicked() {
+                    self.cc_tools = CosmicClarityEngine::discover(self.cc_custom_dir.as_deref());
+                }
+                if ui
+                    .button(RichText::new("🌐 setiastro.com").color(Color32::from_rgb(0, 225, 255)))
+                    .on_hover_text("Powered by Seti Astro Cosmic Clarity (https://www.setiastro.com)")
+                    .clicked()
+                {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab("https://www.setiastro.com"));
+                }
+            });
+            ui.add_space(2.0);
+            ui.checkbox(
+                &mut self.cc_use_gpu,
+                "⚡ Käytä Apple Silicon MPS / GPU -kiihdytystä",
+            );
+        });
+
+        ui.add_space(8.0);
+        let has_img = self.active_image().is_some();
+        let busy = self.is_cc_running || self.is_syqon_running;
+
+        // 1. Sharpen AI
+        egui::CollapsingHeader::new("✨ Sharpen AI (Tähtien & sumun terävöitys)")
+            .default_open(true)
+            .show(ui, |ui| {
+                let avail = self.cc_tools.sharpen_bin.is_some();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Tila:");
+                    ui.selectable_value(&mut self.cc_sharpen_mode, CcSharpenMode::Both, "Molemmat");
+                    ui.selectable_value(&mut self.cc_sharpen_mode, CcSharpenMode::StellarOnly, "Vain tähdet");
+                    ui.selectable_value(&mut self.cc_sharpen_mode, CcSharpenMode::NonStellarOnly, "Vain sumu");
+                });
+                ui.add(
+                    egui::Slider::new(&mut self.cc_stellar_amount, 0.0..=1.0)
+                        .text("Tähtien määrä"),
+                );
+                ui.add(
+                    egui::Slider::new(&mut self.cc_nonstellar_amount, 0.0..=1.0)
+                        .text("Sumun määrä"),
+                );
+                ui.add(
+                    egui::Slider::new(&mut self.cc_nonstellar_strength, 1.0..=8.0)
+                        .text("PSF-voimakkuus"),
+                );
+                ui.checkbox(&mut self.cc_auto_psf, "Automaattinen PSF-tunnistus");
+                ui.checkbox(&mut self.cc_separate_channels, "Terävöitä RGB-kanavat erikseen");
+                ui.add_space(6.0);
+
+                let enabled = has_img && avail && !busy;
+                let btn = egui::Button::new(
+                    RichText::new("🚀 Suorita Cosmic Clarity Sharpen")
+                        .color(if enabled { Color32::from_rgb(120, 255, 190) } else { Color32::GRAY })
+                        .strong(),
+                )
+                .fill(Color32::from_rgb(20, 44, 38));
+                if ui.add_enabled_ui(enabled, |ui| ui.add_sized([ui.available_width(), 26.0], btn)).inner.clicked() {
+                    self.start_cosmic_clarity_task(CosmicClarityTask::Sharpen {
+                        mode: self.cc_sharpen_mode,
+                        stellar_amount: self.cc_stellar_amount,
+                        nonstellar_amount: self.cc_nonstellar_amount,
+                        nonstellar_strength: self.cc_nonstellar_strength,
+                        auto_detect_psf: self.cc_auto_psf,
+                        separate_channels: self.cc_separate_channels,
+                        use_gpu: self.cc_use_gpu,
+                    });
+                }
+            });
+
+        ui.add_space(4.0);
+
+        // 2. Denoise AI
+        egui::CollapsingHeader::new("⚡ Denoise AI (Syvä kohinanpoisto)")
+            .default_open(true)
+            .show(ui, |ui| {
+                let avail = self.cc_tools.denoise_bin.is_some();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Tila:");
+                    ui.selectable_value(&mut self.cc_denoise_mode, CcDenoiseMode::Luminance, "Luminanssi");
+                    ui.selectable_value(&mut self.cc_denoise_mode, CcDenoiseMode::Full, "Täysi RGB");
+                    ui.selectable_value(&mut self.cc_denoise_mode, CcDenoiseMode::Separate, "Erillinen");
+                });
+                ui.add(
+                    egui::Slider::new(&mut self.cc_denoise_strength, 0.0..=1.0)
+                        .text("Luminanssikohina"),
+                );
+                ui.add(
+                    egui::Slider::new(&mut self.cc_color_denoise_strength, 0.0..=1.0)
+                        .text("Värikohina"),
+                );
+                ui.add_space(6.0);
+
+                let enabled = has_img && avail && !busy;
+                let btn = egui::Button::new(
+                    RichText::new("🚀 Suorita Cosmic Clarity Denoise")
+                        .color(if enabled { Color32::from_rgb(120, 235, 255) } else { Color32::GRAY })
+                        .strong(),
+                )
+                .fill(Color32::from_rgb(18, 36, 52));
+                if ui.add_enabled_ui(enabled, |ui| ui.add_sized([ui.available_width(), 26.0], btn)).inner.clicked() {
+                    self.start_cosmic_clarity_task(CosmicClarityTask::Denoise {
+                        mode: self.cc_denoise_mode,
+                        strength: self.cc_denoise_strength,
+                        color_strength: self.cc_color_denoise_strength,
+                        use_gpu: self.cc_use_gpu,
+                    });
+                }
+            });
+
+        ui.add_space(4.0);
+
+        // 3. Super-Resolution AI
+        ui.collapsing("🔍 Super-Resolution AI (2x / 3x / 4x suurennos)", |ui| {
+            let avail = self.cc_tools.superres_bin.is_some();
+            ui.horizontal(|ui| {
+                ui.label("Kerroin:");
+                ui.selectable_value(&mut self.cc_superres_scale, 2, "2x");
+                ui.selectable_value(&mut self.cc_superres_scale, 3, "3x");
+                ui.selectable_value(&mut self.cc_superres_scale, 4, "4x");
+            });
+            ui.add_space(4.0);
+            let enabled = has_img && avail && !busy;
+            let btn = egui::Button::new(
+                RichText::new(format!("🚀 Suurenna kuva {}x (SuperRes)", self.cc_superres_scale))
+                    .color(if enabled { Color32::from_rgb(200, 175, 255) } else { Color32::GRAY })
+                    .strong(),
+            )
+            .fill(Color32::from_rgb(34, 24, 54));
+            if ui.add_enabled_ui(enabled, |ui| ui.add_sized([ui.available_width(), 26.0], btn)).inner.clicked() {
+                self.start_cosmic_clarity_task(CosmicClarityTask::SuperRes {
+                    scale: self.cc_superres_scale,
+                });
+            }
+        });
+
+        ui.add_space(4.0);
+
+        // 4. DarkStar (Star Removal)
+        ui.collapsing("🌟 DarkStar AI (Tähtien poisto & erottelu)", |ui| {
+            let avail = self.cc_tools.darkstar_bin.is_some();
+            ui.label(
+                RichText::new("Poistaa tähdet syvän taivaan kuvasta ja tuo tähdettömän + tähtikuvan työtilaan.")
+                    .small()
+                    .color(Color32::from_rgb(175, 195, 220)),
+            );
+            ui.add_space(4.0);
+            let enabled = has_img && avail && !busy;
+            let btn = egui::Button::new(
+                RichText::new("🚀 Suorita DarkStar (Poista tähdet)")
+                    .color(if enabled { Color32::from_rgb(255, 215, 120) } else { Color32::GRAY })
+                    .strong(),
+            )
+            .fill(Color32::from_rgb(48, 36, 18));
+            if ui.add_enabled_ui(enabled, |ui| ui.add_sized([ui.available_width(), 26.0], btn)).inner.clicked() {
+                self.start_cosmic_clarity_task(CosmicClarityTask::DarkStar {
+                    use_gpu: self.cc_use_gpu,
+                });
+            }
+        });
+
+        ui.add_space(4.0);
+
+        // 5. Satellite Trail Removal
+        ui.collapsing("📡 Satellite AI (Satelliittivanojen poisto)", |ui| {
+            let avail = self.cc_tools.satellite_bin.is_some();
+            ui.label(
+                RichText::new("Tunnistaa ja poistaa satelliittien sekä lentokoneiden valovanat.")
+                    .small()
+                    .color(Color32::from_rgb(175, 195, 220)),
+            );
+            ui.add_space(4.0);
+            let enabled = has_img && avail && !busy;
+            let btn = egui::Button::new(
+                RichText::new("🚀 Poista satelliittivanat")
+                    .color(if enabled { Color32::from_rgb(140, 225, 255) } else { Color32::GRAY })
+                    .strong(),
+            )
+            .fill(Color32::from_rgb(20, 38, 48));
+            if ui.add_enabled_ui(enabled, |ui| ui.add_sized([ui.available_width(), 26.0], btn)).inner.clicked() {
+                self.start_cosmic_clarity_task(CosmicClarityTask::Satellite {
+                    use_gpu: self.cc_use_gpu,
+                });
+            }
+        });
+
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new("Powered by Seti Astro Cosmic Clarity (setiastro.com) — ulkoinen työkalu, ei sisällä mallipainoja.")
+                .small()
+                .color(Color32::from_rgb(130, 150, 175)),
+        );
     }
 
     fn ui_tool_stars(&mut self, ui: &mut Ui) {
@@ -2787,7 +3222,7 @@ impl ImageStudio {
                 render_image_combo(&self.images, ui, "comb_r", &mut self.channel_r_index);
             });
             ui.horizontal(|ui| {
-                ui.label(RichText::new("🟢 G:").color(Color32::from_rgb(100, 255, 120)).strong());
+                ui.label(RichText::new("● G:").color(Color32::from_rgb(100, 255, 120)).strong());
                 render_image_combo(&self.images, ui, "comb_g", &mut self.channel_g_index);
             });
             ui.horizontal(|ui| {
@@ -2868,7 +3303,7 @@ impl ImageStudio {
             if let Some(res) = &self.last_pcc_result {
                 ui.add_space(4.0);
                 ui.label(RichText::new(format!("⭐ Tähtiotos: {} kpl (RMS {:.3})", res.valid_stars, res.fit_rms)).small().color(Color32::from_rgb(140, 220, 255)));
-                ui.label(RichText::new(format!("⚖️ Kertoimet: R={:.3}×  G=1.000  B={:.3}×  (T ≈ {:.0} K)", res.k_r, res.k_b, res.mean_star_temp_k)).small().color(Color32::from_rgb(180, 240, 190)));
+                ui.label(RichText::new(format!("⚖ Kertoimet: R={:.3}×  G=1.000  B={:.3}×  (T ≈ {:.0} K)", res.k_r, res.k_b, res.mean_star_temp_k)).small().color(Color32::from_rgb(180, 240, 190)));
             }
         });
 
@@ -2877,7 +3312,7 @@ impl ImageStudio {
         // 3. White Balance & Saturation
         ui.group(|ui| {
             ui.set_max_width(ui.available_width());
-            ui.strong("⚖️ Valkotasapaino & Värikylläisyys:");
+            ui.strong("⚖ Valkotasapaino & Värikylläisyys:");
             ui.add(egui::Slider::new(&mut self.wb_r, 0.5..=2.0).prefix("Punainen (R): "));
             ui.add(egui::Slider::new(&mut self.wb_g, 0.5..=2.0).prefix("Vihreä (G): "));
             ui.add(egui::Slider::new(&mut self.wb_b, 0.5..=2.0).prefix("Sininen (B): "));
@@ -2928,9 +3363,9 @@ impl ImageStudio {
         // 5. SCNR & Debayer
         ui.group(|ui| {
             ui.set_max_width(ui.available_width());
-            ui.strong("🟢 SCNR vihreän poisto & Debayering:");
+            ui.strong("● SCNR vihreän poisto & Debayering:");
             ui.add(egui::Slider::new(&mut self.scnr_amount, 0.0..=1.0).prefix("SCNR poisto: "));
-            if ui.button("🟢 Poista vihreä huntu (SCNR)").clicked() {
+            if ui.button("● Poista vihreä huntu (SCNR)").clicked() {
                 self.apply_scnr();
             }
 
@@ -2962,7 +3397,7 @@ impl ImageStudio {
                 self.stf.enabled = true;
                 self.image_id = self.image_id.wrapping_add(1);
             }
-            if ui.add(egui::Button::new(RichText::new("🟢 Lineaarinen").strong())).clicked() {
+            if ui.add(egui::Button::new(RichText::new("📏 Lineaarinen").strong())).clicked() {
                 self.stf.set_linear();
                 self.image_id = self.image_id.wrapping_add(1);
             }
@@ -3254,7 +3689,7 @@ impl ImageStudio {
     }
 
     fn ui_tool_background(&mut self, ui: &mut Ui) {
-        ui.heading(RichText::new("🪄 Taustakohinan & gradientin poisto (ABE)").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
+        ui.heading(RichText::new("☀ Taustakohinan & gradientin poisto (ABE)").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
         ui.label(RichText::new("Poistaa valosaasteen aiheuttamat gradientit ja vinjetoinnin mallintamalla taivastaattisen polynomin.").small().color(Color32::from_rgb(180, 205, 235)));
         ui.add_space(10.0);
 
@@ -3278,7 +3713,7 @@ impl ImageStudio {
 
         ui.add_space(14.0);
         let btn = egui::Button::new(
-            RichText::new("🪄 Poista taustagradientti (Suorita ABE)")
+            RichText::new("☀ Poista taustagradientti (Suorita ABE)")
                 .color(Color32::from_rgb(0, 240, 255))
                 .strong(),
         )
@@ -3290,7 +3725,7 @@ impl ImageStudio {
     }
 
     fn ui_tool_geometry(&mut self, ui: &mut Ui) {
-        ui.heading(RichText::new("✂️ Rajaus, Kierto & Peilaus").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
+        ui.heading(RichText::new("✂ Rajaus, Kierto & Peilaus").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
         ui.label(RichText::new("Interaktiivinen rajaustila kuvasuhteilla, mustien reunojen automaattinen poisto ja kuvan pyöritys.").small().color(Color32::from_rgb(180, 205, 235)));
         ui.add_space(8.0);
 
@@ -3298,7 +3733,7 @@ impl ImageStudio {
         ui.group(|ui| {
             ui.set_max_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.strong("✂️ Kuvan rajaus (Crop):");
+                ui.strong("✂ Kuvan rajaus (Crop):");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let toggle_txt = if self.crop_state.is_active { "Rajaus PÄÄLLÄ" } else { "Kytke rajaustila" };
                     if ui.selectable_label(self.crop_state.is_active, toggle_txt).clicked() {
@@ -3329,7 +3764,7 @@ impl ImageStudio {
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if ui.button(RichText::new("✂️ Käytä rajaus").color(Color32::from_rgb(100, 255, 150)).strong()).clicked() {
+                    if ui.button(RichText::new("✂ Käytä rajaus").color(Color32::from_rgb(100, 255, 150)).strong()).clicked() {
                         if let Some(img) = self.active_image().cloned() {
                             let (px_x, px_y, px_w, px_h) = self.crop_state.pixel_rect(img.width, img.height);
                             if px_w > 8 && px_h > 8 {
@@ -3338,7 +3773,7 @@ impl ImageStudio {
                                     self.replace_active_image(cropped);
                                     self.crop_state.is_active = false;
                                     self.viewer.reset_view();
-                                    self.status = Some((format!("✂️ Rajattu kokoon {} × {} px", px_w, px_h), Color32::from_rgb(0, 240, 180)));
+                                    self.status = Some((format!("✂ Rajattu kokoon {} × {} px", px_w, px_h), Color32::from_rgb(0, 240, 180)));
                                 }
                             }
                         }
@@ -3351,7 +3786,7 @@ impl ImageStudio {
                     }
                 });
             } else {
-                let btn = egui::Button::new("✂️ Avaa interaktiivinen rajaus").fill(Color32::from_rgb(20, 36, 50));
+                let btn = egui::Button::new("✂ Avaa interaktiivinen rajaus").fill(Color32::from_rgb(20, 36, 50));
                 if ui.add_sized([ui.available_width(), 26.0], btn).clicked() {
                     self.crop_state.is_active = true;
                     self.crop_state.reset_to_full();
@@ -3362,7 +3797,7 @@ impl ImageStudio {
             ui.separator();
             ui.add_space(4.0);
 
-            if ui.button("✂️ Rajaa mustat reunat automaattisesti (Auto-Crop)").clicked() {
+            if ui.button("✂ Rajaa mustat reunat automaattisesti (Auto-Crop)").clicked() {
                 self.run_auto_crop();
             }
         });
@@ -3404,7 +3839,7 @@ impl ImageStudio {
                 if ui.small_button("+90°").clicked() { self.rotation_angle = 90.0; }
             });
 
-            ui.checkbox(&mut self.rotation_auto_crop, "✂️ Rajaa mustat reunat automaattisesti");
+            ui.checkbox(&mut self.rotation_auto_crop, "✂ Rajaa mustat reunat automaattisesti");
             ui.add_space(4.0);
 
             let btn = egui::Button::new(RichText::new("🔄 Sovella vapaa pyöritys").color(Color32::from_rgb(100, 255, 160)).strong());
@@ -3418,7 +3853,7 @@ impl ImageStudio {
 
     fn ui_tool_platesolve(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.heading(RichText::new("🧭 Astrometria & WCS-koordinaatit").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
+            ui.heading(RichText::new("📐 Astrometria & WCS-koordinaatit").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let lbl = if self.annotation_config.enabled {
                     RichText::new("● PÄÄLLÄ").color(Color32::from_rgb(80, 255, 140)).strong()
@@ -3436,11 +3871,11 @@ impl ImageStudio {
 
         ui.group(|ui| {
             ui.set_max_width(ui.available_width());
-            ui.strong("⚙️ Näytettävät tasot:");
+            ui.strong("⚙ Näytettävät tasot:");
             ui.checkbox(&mut self.annotation_config.show_grid, "🌐 RA / Dec -koordinaattiruudukko");
             ui.checkbox(&mut self.annotation_config.show_dso_objects, "🌀 DSO-kohteet (M / NGC / IC)");
             ui.checkbox(&mut self.annotation_config.show_detected_stars, "⭐ Tunnistetut tähdet");
-            ui.checkbox(&mut self.annotation_config.show_compass, "🧭 Pohjois-/Itä-kompassiruusu (N/E)");
+            ui.checkbox(&mut self.annotation_config.show_compass, "📐 Pohjois-/Itä-kompassiruusu (N/E)");
         });
 
         ui.add_space(8.0);
@@ -3472,7 +3907,7 @@ impl ImageStudio {
                 });
 
                 ui.add_space(4.0);
-                let local_btn = egui::Button::new(RichText::new("🧭 Nopea paikallinen sovitus").color(Color32::from_rgb(200, 220, 240)));
+                let local_btn = egui::Button::new(RichText::new("📐 Nopea paikallinen sovitus").color(Color32::from_rgb(200, 220, 240)));
                 if ui.add_sized([ui.available_width(), 24.0], local_btn).clicked() {
                     self.solve_active_image_wcs_local();
                 }
@@ -3495,7 +3930,7 @@ impl ImageStudio {
     }
 
     fn ui_tool_metadata(&mut self, ui: &mut Ui) {
-        ui.heading(RichText::new("ℹ️ Kuvan tekniset tiedot").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
+        ui.heading(RichText::new("ℹ Kuvan tekniset tiedot").color(Color32::from_rgb(80, 220, 255)).strong().size(15.5));
         ui.add_space(8.0);
 
         let Some(img) = self.active_image() else {

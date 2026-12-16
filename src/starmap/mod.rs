@@ -331,7 +331,7 @@ impl StarMapView {
 
             // Mode Toggle Button (AltAz / Horizon vs Equatorial)
             let (mode_text, mode_tt) = match self.camera.mode {
-                CameraMode::AltAz => ("🧭 Horisontti (Alt/Az)", "Horisontti pysyy suorassa vaakatasossa. Klikkaa vaihtaaksesi ekvatoriaaliseen (RA/Dec)."),
+                CameraMode::AltAz => ("📐 Horisontti (Alt/Az)", "Horisontti pysyy suorassa vaakatasossa. Klikkaa vaihtaaksesi ekvatoriaaliseen (RA/Dec)."),
                 CameraMode::Equatorial => ("🌌 Ekvatoriaali (RA/Dec)", "Pohjoisnapa ylhäällä (RA/Dec). Klikkaa vaihtaaksesi vaakasuoraan horisonttinäkymään."),
             };
             if ui.add(egui::Button::new(RichText::new(mode_text).strong().color(Color32::from_rgb(0, 230, 255))))
@@ -355,7 +355,7 @@ impl StarMapView {
 
             dir_badge.show(ui, |ui| {
                 ui.label(
-                    RichText::new(format!("🧭 Katse: {} {:.0}° • Alt {:+.0}°", cardinal, cam_az, cam_alt))
+                    RichText::new(format!("📐 Katse: {} {:.0}° • Alt {:+.0}°", cardinal, cam_az, cam_alt))
                         .color(Color32::from_rgb(80, 250, 160))
                         .strong(),
                 );
@@ -427,7 +427,7 @@ impl StarMapView {
             let mut jump_target: Option<CatalogObject> = None;
 
             if !self.search_query.trim().is_empty() {
-                if ui.small_button("✕").on_hover_text("Tyhjennä haku").clicked() {
+                if ui.small_button("×").on_hover_text("Tyhjennä haku").clicked() {
                     self.search_query.clear();
                 }
 
@@ -459,7 +459,7 @@ impl StarMapView {
                                 let (alt, _) = coordinates::ra_dec_deg_to_alt_az(target.ra_deg, target.dec_deg, self.latitude, self.longitude, now_utc);
                                 let is_up = alt > 0.0;
                                 let alt_text = if is_up {
-                                    format!("Alt: {:+.0}° 🟢", alt)
+                                    format!("Alt: {:+.0}° ●", alt)
                                 } else {
                                     format!("Alt: {:+.0}° 🔴", alt)
                                 };
@@ -504,11 +504,11 @@ impl StarMapView {
             ui.separator();
 
             // Visual Layer toggles menu
-            ui.menu_button(RichText::new("👁️ Tasot").color(Color32::from_rgb(220, 235, 255)), |ui| {
-                ui.checkbox(&mut self.show_horizon, "🟢 Horisontti & Ilmansuunnat (P, I, E, L)");
+            ui.menu_button(RichText::new("👁 Tasot").color(Color32::from_rgb(220, 235, 255)), |ui| {
+                ui.checkbox(&mut self.show_horizon, "● Horisontti & Ilmansuunnat (P, I, E, L)");
                 ui.checkbox(&mut self.show_dso_textures, "📸 Realistiset sumu- & galaksikuvat");
                 ui.checkbox(&mut self.show_stars, "⭐ Tähdet (Väri-indeksi B-V)");
-                ui.checkbox(&mut self.show_star_names, "🏷️ Tähtien nimet");
+                ui.checkbox(&mut self.show_star_names, "🏷 Tähtien nimet");
                 ui.checkbox(&mut self.show_constellations, "📐 Tähdistöviivat");
                 ui.checkbox(&mut self.show_constellation_names, "🌌 Tähdistöjen nimet");
                 ui.checkbox(&mut self.show_milkyway, "🌌 Linnunradan hehku");
@@ -517,7 +517,7 @@ impl StarMapView {
                 ui.checkbox(&mut self.reticle.enabled, "🎯 Seestar Rajausruutu");
                 ui.checkbox(&mut self.reticle.show_rule_of_thirds, "📐 Kolmanneksen sääntö -apuviivat");
                 let mut mosaic = self.reticle.show_mosaic;
-                if ui.checkbox(&mut mosaic, "🧩 Mosaiikkiruudukko").changed() {
+                if ui.checkbox(&mut mosaic, "🖼 Mosaiikkiruudukko").changed() {
                     self.reticle.set_mosaic(mosaic);
                 }
             });
@@ -538,7 +538,7 @@ impl StarMapView {
 
                 if self.reticle.show_mosaic {
                     ui.label(
-                        RichText::new("🧩 Mosaiikki aktivoitu: Kiertokulma vaatii mosaiikin, sillä Seestarissa ei ole mekaanista kääntäjää.")
+                        RichText::new("🖼 Mosaiikki aktivoitu: Kiertokulma vaatii mosaiikin, sillä Seestarissa ei ole mekaanista kääntäjää.")
                             .small()
                             .color(Color32::from_rgb(255, 215, 80)),
                     );
@@ -547,7 +547,7 @@ impl StarMapView {
                     }
                 } else {
                     ui.label(
-                        RichText::new("ℹ️ Seestarin kenno on kiinteä (0°). Kiertokulman kääntäminen ottaa mosaiikin automaattisesti käyttöön.")
+                        RichText::new("ℹ Seestarin kenno on kiinteä (0°). Kiertokulman kääntäminen ottaa mosaiikin automaattisesti käyttöön.")
                             .small()
                             .color(Color32::from_rgb(160, 215, 245)),
                     );
@@ -555,7 +555,7 @@ impl StarMapView {
 
                 ui.separator();
                 let mut mosaic = self.reticle.show_mosaic;
-                if ui.checkbox(&mut mosaic, "🧩 Mosaiikkisuunnittelu").changed() {
+                if ui.checkbox(&mut mosaic, "🖼 Mosaiikkisuunnittelu").changed() {
                     self.reticle.set_mosaic(mosaic);
                 }
                 if self.reticle.show_mosaic {
@@ -631,9 +631,9 @@ impl StarMapView {
 
             let (target_alt, target_az) = coordinates::ra_dec_deg_to_alt_az(target.ra_deg, target.dec_deg, self.latitude, self.longitude, now_utc);
             let alt_status = if target_alt >= 25.0 {
-                ("🟢 Paras kuvausalue", Color32::from_rgb(80, 255, 170))
+                ("● Paras kuvausalue", Color32::from_rgb(80, 255, 170))
             } else if target_alt > 0.0 {
-                ("🟡 Matalalla", Color32::from_rgb(255, 215, 80))
+                ("● Matalalla", Color32::from_rgb(255, 215, 80))
             } else {
                 ("🔴 Horisontin alla", Color32::from_rgb(255, 120, 100))
             };

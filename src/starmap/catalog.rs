@@ -41,12 +41,12 @@ impl DsoType {
             DsoType::Galaxy => "🌀",
             DsoType::EmissionNebula => "🔴",
             DsoType::ReflectionNebula => "🔵",
-            DsoType::PlanetaryNebula => "🟢",
+            DsoType::PlanetaryNebula => "●",
             DsoType::OpenCluster => "✨",
             DsoType::GlobularCluster => "⚪",
             DsoType::SupernovaRemnant => "💥",
             DsoType::Star => "⭐",
-            DsoType::Planet => "🪐",
+            DsoType::Planet => "☉",
         }
     }
 
@@ -104,7 +104,7 @@ impl CatalogFilter {
             CatalogFilter::Galaxies => "🌀 Galaksit",
             CatalogFilter::Nebulae => "🔴 Sumut",
             CatalogFilter::Clusters => "✨ Joukot",
-            CatalogFilter::Planets => "🪐 Planeetat",
+            CatalogFilter::Planets => "☉ Planeetat",
             CatalogFilter::Stars => "⭐ Tähdet",
         }
     }

@@ -21,6 +21,13 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "PhotonForge v2",
         native_options,
-        Box::new(|_cc| Ok(Box::new(PhotonForgeV2App::default()))),
+        Box::new(|cc| {
+            let mut fonts = egui::FontDefinitions::default();
+            if let Some(prop) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+                prop.push("Hack".to_owned());
+            }
+            cc.egui_ctx.set_fonts(fonts);
+            Ok(Box::new(PhotonForgeV2App::default()))
+        }),
     )
 }

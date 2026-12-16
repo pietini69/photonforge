@@ -269,7 +269,7 @@ impl LiveStackEngine {
             internal.stats.drizzle_scale = scale;
             internal.stats.output_resolution = (out_w, out_h);
             internal.stats.status_message = format!(
-                "✓ Referenssiruutu asetettu: {} ({} tähteä{})",
+                "✔ Referenssiruutu asetettu: {} ({} tähteä{})",
                 name,
                 star_count,
                 if scale > 1 { format!(" [{}x Drizzle]", scale) } else { "".to_string() }
@@ -399,7 +399,7 @@ impl LiveStackEngine {
         internal.stats.drizzle_scale = scale;
         internal.stats.output_resolution = (out_w, out_h);
         internal.stats.status_message = format!(
-            "✓ Pinottu ruutu #{} ({}) | SNR: {:.1}x | Tähdet: {} kpl{}",
+            "✔ Pinottu ruutu #{} ({}) | SNR: {:.1}x | Tähdet: {} kpl{}",
             internal.stats.stacked_count,
             name,
             internal.stats.snr_gain_factor,

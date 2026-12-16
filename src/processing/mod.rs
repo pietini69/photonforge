@@ -4,6 +4,7 @@ pub mod canvas;
 pub mod alignment;
 pub mod background;
 pub mod channel_combination;
+pub mod cosmic_clarity;
 pub mod curves;
 pub mod debayer;
 pub mod histogram;
@@ -47,5 +48,10 @@ pub use star_recombination::{RecombinationMode, StarRecombinationConfig, StarRec
 pub use star_reduction::StarReduction;
 #[allow(unused_imports)]
 pub use sharpening::{ImageSharpening, SharpeningConfig, SharpeningMethod};
+#[allow(unused_imports)]
+pub use cosmic_clarity::{
+    CcDenoiseMode, CcSharpenMode, CosmicClarityEngine, CosmicClarityProgress,
+    CosmicClarityResult, CosmicClarityTask, CosmicClarityTools,
+};
 #[allow(unused_imports)]
 pub use syqon::{SyQonEngine, SyQonModel, SyQonProgress, SyQonResult, SyQonTask};

@@ -554,7 +554,7 @@ impl SeestarClient {
                                     let mut t = telem_clone.lock().unwrap();
                                     t.state = SeestarState::Idle;
                                     if e.contains("1279") || e.to_lowercase().contains("operate") || e.to_lowercase().contains("sync") {
-                                        t.last_log_message = "⚠️ Seestar vaatii alkusuuntauksen: Avaa putki ja tee alkusuuntaus (vaaterointi + tähtitunnistus) kerran Seestar-mobiilisovelluksella.".to_string();
+                                        t.last_log_message = "⚠ Seestar vaatii alkusuuntauksen: Avaa putki ja tee alkusuuntaus (vaaterointi + tähtitunnistus) kerran Seestar-mobiilisovelluksella.".to_string();
                                     } else {
                                         t.last_log_message = format!("GoTo-virhe: {}", e);
                                     }
@@ -1636,7 +1636,7 @@ impl SeestarClient {
                                     ref s => s.clone(),
                                 };
                                 t.last_log_message = format!(
-                                    "✓ Yhteys Seestariin ({}) palautettu automaattisesti! Tila täsmäytetty.",
+                                    "✔ Yhteys Seestariin ({}) palautettu automaattisesti! Tila täsmäytetty.",
                                     ip
                                 );
                             } else if attempt >= max_attempts {

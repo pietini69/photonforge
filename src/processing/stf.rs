@@ -37,9 +37,9 @@ impl StretchMode {
 
     pub fn display_name(&self) -> &'static str {
         match self {
-            StretchMode::Linear => "🟢 Lineaarinen (Raaka)",
+            StretchMode::Linear => "📏 Lineaarinen (Raaka)",
             StretchMode::AutoStf => "⚡ Auto-STF (Automaatti)",
-            StretchMode::ManualMtf => "🎚 Manuaalinen MTF",
+            StretchMode::ManualMtf => "⚙ Manuaalinen MTF",
             StretchMode::Arcsinh => "🌈 Arcsinh (Värit säilyttävä)",
             StretchMode::HyperMetric => "✨ HyperMetric Stretch (HMS)",
             StretchMode::Logarithmic => "📐 Logaritminen (HDR)",

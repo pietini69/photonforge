@@ -148,7 +148,7 @@ impl SequenceItem {
             SequenceStep::SlewToTarget { .. } => "🎯",
             SequenceStep::TakeExposures { frame_type, .. } => frame_type.icon(),
             SequenceStep::AutoFocus { .. } => "🔍",
-            SequenceStep::SetFocuserPosition { .. } => "🎛",
+            SequenceStep::SetFocuserPosition { .. } => "⚙",
             SequenceStep::SetFilter { .. } => "🛡",
             SequenceStep::WaitSeconds { .. } => "⏳",
             SequenceStep::Park => "🏠",
@@ -670,7 +670,7 @@ impl NightSequencer {
                 let elapsed_outage = outage_start.elapsed().as_secs();
                 let mut s = state_clone.lock().unwrap();
                 s.logs.push(format!(
-                    "[{}] ✓ Yhteys kaukoputkeen palautui ({}s katkoksen jälkeen)! Jatketaan yöajoa.",
+                    "[{}] ✔ Yhteys kaukoputkeen palautui ({}s katkoksen jälkeen)! Jatketaan yöajoa.",
                     Utc::now().format("%H:%M:%S"),
                     elapsed_outage
                 ));
@@ -739,7 +739,7 @@ impl NightSequencer {
                 s.last_af_temp_c = Some(telem.temp_c);
                 s.minutes_since_last_af = 0;
                 s.logs.push(format!(
-                    "[{}] ✓ Tarkennus valmis: positio {} (lämpötila {:.1} °C)",
+                    "[{}] ✔ Tarkennus valmis: positio {} (lämpötila {:.1} °C)",
                     Utc::now().format("%H:%M:%S"),
                     telem.focus_position,
                     telem.temp_c
@@ -930,7 +930,7 @@ impl NightSequencer {
                                 JobStatus::Completed
                             };
                         }
-                        s.logs.push(format!("[{}] ✓ Kohde valmis ja seuranta päällä: {}", Utc::now().format("%H:%M:%S"), name));
+                        s.logs.push(format!("[{}] ✔ Kohde valmis ja seuranta päällä: {}", Utc::now().format("%H:%M:%S"), name));
                     }
 
                     SequenceStep::SetFilter { filter } => {
@@ -947,7 +947,7 @@ impl NightSequencer {
                         if i < s.items.len() {
                             s.items[i].status = JobStatus::Completed;
                         }
-                        s.logs.push(format!("[{}] ✓ Suodatin asetettu: {}", Utc::now().format("%H:%M:%S"), filter.display_fi()));
+                        s.logs.push(format!("[{}] ✔ Suodatin asetettu: {}", Utc::now().format("%H:%M:%S"), filter.display_fi()));
                     }
 
                     SequenceStep::AutoFocus { reason } => {
@@ -969,7 +969,7 @@ impl NightSequencer {
                                 s.items[i].status = JobStatus::Focusing;
                             }
                             s.current_step_description = format!("Asetetaan tarkennusmoottori asentoon {}...", position);
-                            s.logs.push(format!("[{}] 🎛 Asetetaan tarkennusasento: {}", Utc::now().format("%H:%M:%S"), position));
+                            s.logs.push(format!("[{}] ⚙ Asetetaan tarkennusasento: {}", Utc::now().format("%H:%M:%S"), position));
                         }
 
                         client.set_focus_position(position);
@@ -979,7 +979,7 @@ impl NightSequencer {
                         if i < s.items.len() {
                             s.items[i].status = JobStatus::Completed;
                         }
-                        s.logs.push(format!("[{}] ✓ Tarkennusmoottorin asento asetettu: {}", Utc::now().format("%H:%M:%S"), position));
+                        s.logs.push(format!("[{}] ✔ Tarkennusmoottorin asento asetettu: {}", Utc::now().format("%H:%M:%S"), position));
                     }
 
                     SequenceStep::TakeExposures { frame_type, exposure_secs, count, dither_every_n } => {
@@ -1109,7 +1109,7 @@ impl NightSequencer {
                             }
                             if !step_failed && !cancel_clone.load(Ordering::SeqCst) {
                                 s.logs.push(format!(
-                                    "[{}] ✓ Valotussarja valmis: {} ({} ruutua × {}s)",
+                                    "[{}] ✔ Valotussarja valmis: {} ({} ruutua × {}s)",
                                     Utc::now().format("%H:%M:%S"), frame_type.display_fi(), completed_frames, exp_s
                                 ));
                             }
@@ -1148,7 +1148,7 @@ impl NightSequencer {
                         if i < s.items.len() {
                             s.items[i].status = if cancel_clone.load(Ordering::SeqCst) { JobStatus::Skipped } else { JobStatus::Completed };
                         }
-                        s.logs.push(format!("[{}] ✓ Odotus päättynyt: {}s", Utc::now().format("%H:%M:%S"), seconds));
+                        s.logs.push(format!("[{}] ✔ Odotus päättynyt: {}s", Utc::now().format("%H:%M:%S"), seconds));
                     }
 
                     SequenceStep::Park => {
@@ -1163,7 +1163,7 @@ impl NightSequencer {
                         client.park();
                         thread::sleep(Duration::from_secs(2));
                         let mut s = state_clone.lock().unwrap();
-                        s.logs.push(format!("[{}] ✓ Kaukoputki parkkiasennossa.", Utc::now().format("%H:%M:%S")));
+                        s.logs.push(format!("[{}] ✔ Kaukoputki parkkiasennossa.", Utc::now().format("%H:%M:%S")));
                     }
                 }
 

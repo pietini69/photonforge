@@ -547,7 +547,7 @@ impl ImageViewer {
                 let px_y = (crop.y * img_h).round() as usize;
                 let px_w = (crop.w * img_w).round().max(1.0) as usize;
                 let px_h = (crop.h * img_h).round().max(1.0) as usize;
-                let badge_text = format!("✂️ {} × {} px  (X: {}, Y: {})", px_w, px_h, px_x, px_y);
+                let badge_text = format!("✂ {} × {} px  (X: {}, Y: {})", px_w, px_h, px_x, px_y);
                 let badge_pos = Pos2::new(crop_rect.center().x, (crop_rect.top() - 14.0).max(dest_rect.top() + 12.0));
                 ui.painter().text(
                     badge_pos,
@@ -577,7 +577,7 @@ impl ImageViewer {
                         .inner_margin(egui::Margin::symmetric(10, 6))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                if ui.button(egui::RichText::new(crate::i18n::tr("✂️ Käytä rajaus (Enter)")).color(Color32::from_rgb(100, 255, 150)).strong()).clicked() {
+                                if ui.button(egui::RichText::new(crate::i18n::tr("✂ Käytä rajaus (Enter)")).color(Color32::from_rgb(100, 255, 150)).strong()).clicked() {
                                     crop_action = CropAction::Apply;
                                 }
                                 if ui.button(egui::RichText::new(crate::i18n::tr("❌ Peruuta (Esc)")).color(Color32::from_rgb(255, 120, 120))).clicked() {
@@ -888,7 +888,7 @@ impl ImageViewer {
         let hud_txt = if let Some((hx, hy)) = hovered_px {
             let (cur_ra, cur_dec) = wcs.pixel_to_radec(hx as f64, hy as f64);
             format!(
-                "🧭 WCS: {}  {}  |  FOV {:.2}°×{:.2}° ({:.2}\"/px)  |  🎯 Kursori: {}  {}",
+                "📐 WCS: {}  {}  |  FOV {:.2}°×{:.2}° ({:.2}\"/px)  |  🎯 Kursori: {}  {}",
                 format_ra(wcs.center_ra_hours),
                 format_dec(wcs.center_dec_deg),
                 fov_w_deg,
@@ -899,7 +899,7 @@ impl ImageViewer {
             )
         } else {
             format!(
-                "🧭 WCS: {}  {}  |  FOV {:.2}°×{:.2}° ({:.2}\"/px)  |  {}",
+                "📐 WCS: {}  {}  |  FOV {:.2}°×{:.2}° ({:.2}\"/px)  |  {}",
                 format_ra(wcs.center_ra_hours),
                 format_dec(wcs.center_dec_deg),
                 fov_w_deg,

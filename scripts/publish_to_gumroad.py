@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 publish_to_gumroad.py
-Creates or updates the official PhotonForge v2.0.1 multi-platform product on Gumroad with:
+Creates or updates the official PhotonForge v2.1.0 multi-platform product on Gumroad with:
 - macOS Universal 2 (.dmg)
 - Windows x64 (.zip)
 - Linux x86_64 (.tar.gz)
@@ -20,7 +20,7 @@ DIST_DIR = os.path.join(PROJECT_DIR, "dist")
 ASSETS_DIR = os.path.join(DIST_DIR, "gumroad_assets")
 TRACKER_FILE = "/Volumes/Dataa/EtsyTuotteet/gumroad_published.json"
 
-VERSION = "2.0.1"
+VERSION = "2.1.0"
 PRODUCT_NAME = "PhotonForge v2 – Next-Generation Astrophotography, Smart Telescope Control & Planetarium (macOS, Windows, Linux)"
 CUSTOM_PERMALINK = "photonforge"
 CURRENCY = "eur"
@@ -46,7 +46,7 @@ TAGS = [
     "linux"
 ]
 
-SUMMARY = "Next-Generation 32-bit astrophotography processing, 2x/3x/4x Super-Resolution Drizzle stacking, direct Smart Telescope control (ZWO Seestar S50/S30, DwarfLab, ASCOM Alpaca), interactive CAD Planetarium & Sky Atlas for macOS, Windows and Linux."
+SUMMARY = "Next-Generation 32-bit astrophotography processing with Seti Astro Cosmic Clarity AI & SyQon AI bridges, 2x/3x/4x Super-Resolution Drizzle stacking, direct Smart Telescope control (ZWO Seestar, DwarfLab, ASCOM Alpaca), and interactive CAD Planetarium for macOS, Windows and Linux."
 
 DESCRIPTION_HTML = f"""
 <h2>🔭 Meet PhotonForge v{VERSION}: Next-Generation Astrophotography &amp; Smart Telescope Suite</h2>
@@ -62,11 +62,12 @@ DESCRIPTION_HTML = f"""
 
 <h3>⚡ What’s New in PhotonForge v{VERSION}</h3>
 <ul>
+  <li><strong>💫 Seti Astro Cosmic Clarity AI Bridge:</strong> Seamless external CLI integration for user-installed <a href="https://www.setiastro.com">Seti Astro Cosmic Clarity Suite</a> — run <strong>Sharpen AI</strong> (stellar &amp; non-stellar PSF), <strong>Denoise AI</strong>, <strong>Super-Resolution (2x/3x/4x)</strong>, <strong>DarkStar</strong> (starless + stars-only separation), and <strong>Satellite Trail Removal</strong> directly inside PhotonForge with live progress &amp; GPU/MPS acceleration. <em>(Requires your own Cosmic Clarity installation from setiastro.com; no third-party binaries or model weights are bundled.)</em></li>
+  <li><strong>✨ Complete UI Glyph &amp; Status Bar Polish:</strong> Eliminated all missing-glyph boxes (<code>□</code>) across the interface with proper font fallback and clean status bar layout on all screen widths.</li>
   <li><strong>🔍 2x, 3x &amp; 4x Super-Resolution Drizzle Stacking:</strong> Reconstruct fine stellar detail, rounder stars, and higher resolution from sub-pixel dithered frames with sub-pixel bilinear interpolation and dynamic memory-safe streaming bands (up to 16× pixel count).</li>
   <li><strong>🎨 Streamlined Image Processing Studio:</strong> Complete non-destructive workflow with 1-click Auto-STF display stretch, Background Neutralization, SCNR Green Noise Reduction, Wavelet &amp; Unsharp Mask Sharpening, PCHIP Tone Curves, and SyQon AI integration.</li>
   <li><strong>🌌 Interactive CAD Planetarium &amp; Sky Atlas:</strong> Real-time stereographic celestial dome with level horizon projection, 70+ Deep Sky Objects (Messier, NGC, IC), live category filtering (Galaxies, Nebulae, Clusters), search bar with instant jump, and tonight's altitude curve.</li>
   <li><strong>🎮 Smart Telescope Mission Control:</strong> Direct Wi-Fi ASCOM Alpaca REST &amp; UDP discovery for ZWO Seestar (S50/S30/Pro), DwarfLab, and ASCOM mounts with virtual joystick, GoTo framing reticle, auto-focus, and dual-band LP filter toggle.</li>
-  <li><strong>🚀 Native Performance on Every Platform:</strong> Blazingly fast multi-threaded execution powered by Rayon and OpenGL, starting up in under 0.2 seconds.</li>
 </ul>
 
 <hr>

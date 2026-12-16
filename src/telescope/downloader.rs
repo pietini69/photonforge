@@ -91,7 +91,7 @@ impl LiveIngestManager {
                     {
                         let mut st = stat_clone.lock().unwrap();
                         if exists && !was_share_connected && st.downloaded_count > 0 {
-                            st.status_message = "✓ Verkkolevy palautui! Jatketaan uusien FITS-ruutujen synkronointia.".to_string();
+                            st.status_message = "✔ Verkkolevy palautui! Jatketaan uusien FITS-ruutujen synkronointia.".to_string();
                         }
                         st.source_found = exists;
                         st.is_active = exists;
@@ -142,7 +142,7 @@ impl LiveIngestManager {
                                         st.downloaded_count += 1;
                                         st.last_file_name = file_name.clone();
                                         st.last_sync_time = now_str.clone();
-                                        st.status_message = format!("✓ Ladattu uusi ruutu tietokoneelle: {} ({})", file_name, now_str);
+                                        st.status_message = format!("✔ Ladattu uusi ruutu tietokoneelle: {} ({})", file_name, now_str);
 
                                         // Trigger callback (e.g. Live Stacker)
                                         if auto_stack {

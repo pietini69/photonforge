@@ -341,7 +341,7 @@ impl ReticleState {
             let total_fov_w = fov_w * (1.0 + (self.mosaic_cols - 1) as f64 * (1.0 - overlap as f64));
             let total_fov_h = fov_h * (1.0 + (self.mosaic_rows - 1) as f64 * (1.0 - overlap as f64));
             format!(
-                "🧩 MOSAIIKKI {}×{} ({} paneelia) • PA {:.0}° • {:.2}° × {:.2}°",
+                "🖼 MOSAIIKKI {}×{} ({} paneelia) • PA {:.0}° • {:.2}° × {:.2}°",
                 self.mosaic_cols,
                 self.mosaic_rows,
                 self.mosaic_cols * self.mosaic_rows,
